@@ -40,6 +40,8 @@ dafür kein Werkzeug.
 2. **Project Settings > Integrations > GitHub**: dieses Repository verbinden, Working directory `.`, **Deploy to production**
    einschalten. Danach spielt Supabase Datenbank und Funktionen bei jedem Push auf `main` ein.
    Ohne GitHub geht es mit der CLI: `supabase link`, `supabase db push`, `supabase functions deploy`.
+   Für app.funnel.de spielen wir beides von Hand ein. Die Funktionen dort verweisen auf einen festen Commit dieses Repositorys und
+   müssen nach Änderungen neu eingespielt werden.
 3. **Edge Functions > Secrets**: die Werte aus [`.env.beispiel`](supabase/functions/.env.beispiel) eintragen. Pflicht sind
    `APP_URL` und `TOKEN_SCHLUESSEL`.
 4. Unter **Authentication** einstellen:

@@ -211,7 +211,7 @@ Deno.serve(async (req) => {
   try {
     if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: KOPF_FREMD });
     if (weg.endsWith("/ausweis")) {
-      return mitKopf(json({ resource: `${APP_URL}/mcp`, authorization_servers: [`${SUPABASE_AUSSEN}/auth/v1`], bearer_methods_supported: ["header"], scopes_supported: ["email"], resource_name: "funnel", resource_documentation: `${APP_URL}/hilfe` }));
+      return mitKopf(json({ resource: `${APP_URL}/mcp`, authorization_servers: [`${SUPABASE_AUSSEN}/auth/v1`], bearer_methods_supported: ["header"], scopes_supported: ["email"], resource_name: "funnel", resource_documentation: APP_URL }));
     }
     const p = await person(req);
     if (!p?.client) {

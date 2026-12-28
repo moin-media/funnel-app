@@ -2,10 +2,17 @@
 import { Hinweis, json, melden } from "../_geteilt/antwort.ts";
 import { entscheiden, NETZE, trennen, verbindungSpeichern, verfuegbar } from "../_geteilt/arbeit.ts";
 import { hatAbo, istInhaber, istMitglied, lesen, type Person, person, protokoll, server } from "../_geteilt/db.ts";
-import { sha256Hex, zufall } from "../_geteilt/krypto.ts";
+import { sha256Hex, verschluesseln, zufall } from "../_geteilt/krypto.ts";
 import { unterschrieben } from "../_geteilt/meta.ts";
 import { bezahlen, echt, ereignis, sofortBeenden, verwalten } from "../_geteilt/stripe.ts";
 import { APP_URL, eingerichtet } from "../_geteilt/umgebung.ts";
+
+// Beim Start ins Protokoll: Fehlt ein Secret? Nur Namen, nie Werte.
+verschluesseln("", "start").then(() => [], () => ["TOKEN_SCHLUESSEL"]).then((fehlt: string[]) => {
+  fehlt.push(...["RESEND_API_KEY", "MAIL_VON"].filter((n) => !Deno.env.get(n)));
+  if (fehlt.length) console.warn(`Diese Secrets fehlen oder stimmen nicht: ${fehlt.join(", ")}`);
+  else console.log("Alle nötigen Secrets sind da");
+});
 
 type Eingabe = Record<string, unknown>;
 const text = (e: Eingabe, k: string, max = 4000) => {

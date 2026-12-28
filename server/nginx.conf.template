@@ -3,6 +3,7 @@ resolver ${NGINX_LOCAL_RESOLVERS} valid=60s ipv6=off;
 
 server {
     listen 80;
+    listen 3000; # Voreinstellung von Coolify
     root /usr/share/nginx/html;
     charset utf-8;
     server_tokens off;

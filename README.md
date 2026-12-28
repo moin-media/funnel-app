@@ -22,7 +22,7 @@ dafür kein Werkzeug.
 | `supabase/functions/_geteilt/` | Anbindung an Meta, Google und Stripe, Verschlüsselung, Regeln für Freigaben |
 | `supabase/migrations/` | Datenbank mit Zeilenschutz (RLS) für jede Tabelle |
 | `server/` | nginx: liefert die Oberfläche aus und gibt `/mcp` und `/api` an Supabase weiter |
-| `Dockerfile` | baut Oberfläche und Server in ein Image, Port 80 |
+| `Dockerfile` | baut Oberfläche und Server in ein Image, Port 80 oder 3000 |
 
 ## Sicherheit
 
@@ -53,7 +53,7 @@ dafür kein Werkzeug.
 | OAuth Server | einschalten, Authorization Path `/erlauben`, „Allow Dynamic OAuth Apps“ an. Darüber melden sich die KIs an |
 
 ### 2. App
-Das Image aus dem `Dockerfile` starten, zum Beispiel mit Coolify (Build Pack „Dockerfile“, Port 80), mit zwei Umgebungsvariablen:
+Das Image aus dem `Dockerfile` starten, zum Beispiel mit Coolify (Build Pack „Dockerfile“, Port 80 oder 3000), mit zwei Umgebungsvariablen:
 
 | Variable | Wert |
 |---|---|

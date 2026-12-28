@@ -62,6 +62,10 @@ Das Image aus dem `Dockerfile` starten, zum Beispiel mit Coolify (Build Pack „
 
 Solange sie fehlen, zeigt die App „startet bald“.
 
+Dieses Repository nutzt das Git-Format SHA-256 (Git ab 2.30). Coolify baut damit bei jedem Push auf `main` richtig. Beim Neubau von
+Hand bitte **Redeploy (without cache)** wählen: Coolify 4.7.13 erkennt die langen Commit-Nummern dort nicht und startet sonst die
+alte Version neu.
+
 ### 3. Anbieter
 
 | Anbieter | Feld | Adresse |

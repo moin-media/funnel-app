@@ -1,6 +1,6 @@
 // Zwei Stationen beim Verbinden: der Rückweg vom Werbekonto und die Erlaubnis für eine KI
 import { schmal } from "../bausteine.ts";
-import { D, gehen, laden, NETZ, S } from "../stand.ts";
+import { D, gehen, laden, NETZ } from "../stand.ts";
 import { type Anbieter, Fehler, type Seite } from "../typen.ts";
 import { $, h, icon, klick, melden, wert } from "../werkzeug.ts";
 
@@ -19,7 +19,7 @@ export function seiteErlauben(): Seite {
       const name = bekannt && !/Programm/.test(bekannt) ? bekannt : (a.client?.name || "Diese KI").slice(0, 60);
       $(".schmal main").innerHTML = wert(h`<h1 tabindex="-1">${name} mit funnel verbinden?</h1>
 ${!bekannt && h`<p class="ergebnis schlecht"><b>Achtung</b>Diese Anfrage kommt von <b>${sicher ? host : adresse}</b>. Die Adresse kennen wir nicht. Erlaube das nur, wenn du die Verbindung gerade selbst gestartet hast.</p>`}
-<ul class="darf"><li>${icon("haken")}Zahlen und Namen deiner ausgewählten Werbekonten, Kampagnen, Seiten und Bilder lesen. Dafür gehen diese Daten an ${name}.</li><li>${icon("haken")}Vorschläge für Anzeigen machen, wenn du das Abo hast.</li><li class="nein">${icon("weg")}Nichts starten und kein Geld ausgeben. Das kannst nur du hier in der App.</li></ul>
+<ul class="darf"><li>${icon("haken")}Zahlen und Namen deiner ausgewählten Werbekonten, Kampagnen, Seiten und Bilder lesen, aus allen deinen Workspaces. Dafür gehen diese Daten an ${name}.</li><li>${icon("haken")}Vorschläge für Anzeigen machen, wenn du das Abo hast.</li><li class="nein">${icon("weg")}Nichts starten und kein Geld ausgeben. Das kannst nur du hier in der App.</li></ul>
 <div class="entscheiden entscheiden--stapel"><button class="knopf ${bekannt ? "" : "knopf--rand"} knopf--gross" id="ja">${bekannt ? "Erlauben" : "Trotzdem erlauben"}</button><button class="knopf knopf--rand knopf--gross" id="nein">Abbrechen</button></div>
 <p class="klein">Angemeldet als ${(await D.angemeldet())?.email}. Du kannst die Verbindung jederzeit trennen. Weiterleitung zu ${host}.</p>`);
       klick("#ja", async () => { location.href = await D.kiAntwort(id, true, name); });
@@ -37,8 +37,8 @@ export function seiteVerbunden(anbieter: Anbieter): Seite {
       try {
         const code = q.get("code"), zustand = q.get("state");
         if (q.get("error") || !code || !zustand) throw new Fehler("Du hast die Anmeldung abgebrochen. Kein Problem, es wurde nichts verbunden.");
-        await D.api("verbinden/abschliessen", { anbieter, code, zustand });
-        await laden(); gehen("/", true); melden(S.konten.some((k) => k.aktiv) ? "Verbunden." : "Verbunden. Wähl jetzt noch dein Werbekonto aus.");
+        D.betriebWechseln((await D.api("verbinden/abschliessen", { anbieter, code, zustand })).betrieb);
+        await laden(); gehen("/", true); melden("Verbunden.");
       } catch (f) { $(".schmal main").innerHTML = wert(h`<h1 tabindex="-1">Noch nicht verbunden</h1><p class="ein">${f instanceof Fehler ? f.message : "Da ist etwas schiefgegangen."}</p><a class="knopf" href="/">Zurück</a>`); }
     },
   };

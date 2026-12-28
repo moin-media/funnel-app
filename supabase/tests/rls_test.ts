@@ -80,8 +80,8 @@ Deno.test("Anna kann Abo, Freigaben, Protokoll, Verbindungen nicht selbst schrei
   for (const [i, v] of versuche.entries()) wahr((await v).error, `Versuch ${i} muss gesperrt sein`);
 });
 
-Deno.test("Anna darf Name, Tageslimit und Kontenauswahl ändern", async () => {
-  gleich((await anna.db.from("betriebe").update({ name: "Pfotenglück", tageslimit_cent: 3000 }).eq("id", A.b).select().single()).data?.tageslimit_cent, 3000, "Limit");
+Deno.test("Anna darf Name, Budget-Warnung und Kontenauswahl ändern", async () => {
+  gleich((await anna.db.from("betriebe").update({ name: "Pfotenglück", warnung_ab_cent: 3000 }).eq("id", A.b).select().single()).data?.warnung_ab_cent, 3000, "Warnung");
   gleich((await anna.db.from("werbekonten").update({ aktiv: true }).eq("id", A.k).select().single()).data?.aktiv, true, "Auswahl");
 });
 
@@ -89,13 +89,13 @@ Deno.test("Die KI liest nur das Nötige und schreibt nichts", async () => {
   for (const t of ["betriebe", "verbindungen", "werbekonten", "seiten", "bilder", "freigaben"]) gleich(await sicht(kiDb, t), 1, `KI: ${t}`);
   for (const t of ["mitglieder", "einladungen", "protokoll", "abos"]) gleich(await sicht(kiDb, t), 0, `KI: ${t}`);
   for (const t of ["zugangsdaten", "anmeldungen"]) gleich(await sicht(kiDb, t), "gesperrt", `KI: ${t}`);
-  await kiDb.from("betriebe").update({ tageslimit_cent: 9999999 }).eq("id", A.b);
+  await kiDb.from("betriebe").update({ warnung_ab_cent: 9999999 }).eq("id", A.b);
   await kiDb.from("werbekonten").update({ aktiv: false }).eq("id", A.k);
   await kiDb.from("bilder").delete().eq("betrieb_id", A.b);
   wahr((await kiDb.from("einladungen").insert({ betrieb_id: A.b, email: "dieb@beispiel.test" })).error, "KI darf nicht einladen");
   wahr((await kiDb.from("freigaben").update({ status: "erledigt" }).eq("id", A.f)).error, "KI darf nicht freigeben");
-  const { data } = await admin.from("betriebe").select("tageslimit_cent").eq("id", A.b).single();
-  gleich(data!.tageslimit_cent, 3000, "Tageslimit bleibt");
+  const { data } = await admin.from("betriebe").select("warnung_ab_cent").eq("id", A.b).single();
+  gleich(data!.warnung_ab_cent, 3000, "Warnung bleibt");
   gleich((await admin.from("bilder").select("id").eq("betrieb_id", A.b)).data!.length, 1, "Bild bleibt");
   const s = await kiDb.storage.from("bilder").upload(`${A.b}/ki.png`, new Blob([new Uint8Array([1])], { type: "image/png" }));
   wahr(s.error, "KI darf nichts hochladen");
@@ -124,8 +124,8 @@ Deno.test("Team: niemand landet ungefragt in einem fremden Betrieb", async () =>
   gleich((await kiDb.rpc("meine_einladungen")).data, [], "KI sieht keine Einladungen");
   gleich((await carla.db.rpc("einladung_beantworten", { einladung: e[0].id, ja: true })).data, A.b, "Carla tritt bei");
   gleich((await carla.db.from("betriebe").select("id")).data, [{ id: A.b }], "der leere eigene Betrieb ist weg");
-  await carla.db.from("betriebe").update({ tageslimit_cent: 5000 }).eq("id", A.b);
-  gleich((await admin.from("betriebe").select("tageslimit_cent").eq("id", A.b).single()).data!.tageslimit_cent, 3000, "Mitglied ändert kein Limit");
+  await carla.db.from("betriebe").update({ warnung_ab_cent: 5000 }).eq("id", A.b);
+  gleich((await admin.from("betriebe").select("warnung_ab_cent").eq("id", A.b).single()).data!.warnung_ab_cent, 3000, "Mitglied ändert die Warnung nicht");
   wahr((await carla.db.from("einladungen").insert({ betrieb_id: A.b, email: "z@beispiel.test" })).error, "Mitglied lädt nicht ein");
   await carla.db.from("mitglieder").delete().eq("user_id", anna.id);
   gleich((await admin.from("mitglieder").select("user_id").eq("betrieb_id", A.b)).data!.length, 2, "Inhaber bleibt");
@@ -146,6 +146,18 @@ Deno.test("Team: niemand landet ungefragt in einem fremden Betrieb", async () =>
   await anna.db.from("einladungen").insert({ betrieb_id: A.b, email: ben.email });
   await ben.db.rpc("einladung_beantworten", { einladung: (await ben.db.rpc("meine_einladungen")).data[0].id, ja: true });
   gleich(await sicht(ben.db, "betriebe"), 2, "Ben behält seinen Betrieb mit Verbindung");
+});
+
+Deno.test("Neuer Workspace: nur der Mensch selbst, mit Namen, höchstens 50", async () => {
+  const neu = await neuerNutzer("nina"), anlegen = (db: typeof neu.db, name: unknown) => db.rpc("betrieb_anlegen", { name });
+  for (const n of ["", "   ", null, "x".repeat(81)]) wahr((await anlegen(neu.db, n)).error, `Name ${JSON.stringify(n)?.slice(0, 9)}`);
+  wahr((await anlegen(kiDb, "KI")).error, "KI legt keinen an");
+  wahr((await createClient(URL_, OEFFENTLICH, { auth: { persistSession: false } }).rpc("betrieb_anlegen", { name: "x" })).error, "ohne Anmeldung nicht");
+  const b = (await anlegen(neu.db, "Zweite Firma")).data as string;
+  gleich((await neu.db.from("mitglieder").select("rolle, email").eq("betrieb_id", b)).data, [{ rolle: "inhaber", email: neu.email }], "gehört Nina");
+  gleich((await anna.db.from("betriebe").select("id").eq("id", b)).data, [], "Anna sieht ihn nicht");
+  const alle = await Promise.all(Array.from({ length: 52 }, (_, i) => anlegen(neu.db, `Firma ${i}`)));
+  gleich([alle.filter((x) => !x.error).length, await sicht(neu.db, "betriebe")], [48, 50], "Grenze hält auch gleichzeitig");
 });
 
 Deno.test("Abo: Rückstand sperrt nach drei Tagen, Auskunft nur für den eigenen Betrieb", async () => {

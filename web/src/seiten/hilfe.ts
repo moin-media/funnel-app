@@ -11,14 +11,14 @@ export const CLAUDE_LINK = `https://claude.ai/customize/connectors?modal=add-cus
 const skizze = (titel: string, inhalt: Fertig) => h`<figure class="skizze"><div class="skizze__fenster"><div class="skizze__leiste"><i></i><i></i><i></i><span>${titel}</span></div><div class="skizze__inhalt">${inhalt}</div></div></figure>`;
 const hierKlicken = (t: string) => h`<span class="klick">${t}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3l13 9-6 1.200L9 20z" fill="#10233a" stroke="#fff" stroke-width="1.500" stroke-linejoin="round"/></svg></span>`;
 const feld = (n: string, t: string) => h`<div class="skizze__feld"><small>${n}</small><span>${t}</span></div>`;
-const unsere = h`<figure class="skizze"><div class="skizze__fenster"><div class="skizze__leiste"><i></i><i></i><i></i><span>funnel.de</span></div><img src="/dateien/bilder/erlauben-v1.webp" alt="Seite von funnel mit der Frage, ob Claude verbunden werden soll, und dem Knopf Erlauben" width="880" height="994" loading="lazy"></div></figure>`;
+const unsere = h`<figure class="skizze"><div class="skizze__fenster"><div class="skizze__leiste"><i></i><i></i><i></i><span>funnel.de</span></div><img src="/dateien/bilder/erlauben-v2.webp" alt="Seite von funnel mit der Frage, ob Claude verbunden werden soll, und dem Knopf Erlauben" width="880" height="1132" loading="lazy"></div></figure>`;
 const anleitung = (schritte: [string, Fertig, unknown][]) => h`<ol class="anleitung">${schritte.map(([t, text, bild], i) => h`<li><span class="nummer">${i + 1}</span><div><h2>${t}</h2><p>${text}</p>${bild}</div></li>`)}</ol>`;
 export const PROBE = "Wie läuft meine Werbung? Schau mit funnel nach.";
 
 const HILFE: Record<string, [string, () => Fertig]> = {
-  claude: ["funnel in Claude hinzufügen", () => h`<p class="ein">Geht am Computer im Browser, auch mit dem kostenlosen Claude. Danach funktioniert es auf dem Handy genauso.</p>
+  claude: ["funnel in Claude hinzufügen", () => h`<p class="ein">Am besten am Computer. Danach geht es auch auf dem Handy, auch mit dem kostenlosen Claude.</p>
 ${anleitung([
-    ["Claude öffnen", h`Der Knopf öffnet Claude und füllt alles für dich aus. Dort klickst du auf <b>Hinzufügen</b>.`, h`<a class="knopf" href="${CLAUDE_LINK}" target="_blank" rel="noopener">In Claude hinzufügen</a>${skizze("claude.ai", h`<b>Benutzerdefinierten Connector hinzufügen</b>${feld("Name", "funnel")}${feld("URL", MCP)}<div class="skizze__knoepfe">${hierKlicken("Hinzufügen")}</div>`)}`],
+    ["Claude öffnen", h`Claude öffnet sich in einem neuen Fenster, alles ist schon ausgefüllt. Klick dort auf <b>Hinzufügen</b>.`, h`<a class="knopf" href="${CLAUDE_LINK}" target="_blank" rel="noopener">Claude öffnen</a>${skizze("claude.ai", h`<b>Benutzerdefinierten Connector hinzufügen</b>${feld("Name", "funnel")}${feld("URL", MCP)}<div class="skizze__knoepfe">${hierKlicken("Hinzufügen")}</div>`)}`],
     ["Auf „Verbinden“ klicken", h`Claude zeigt dir jetzt <b>funnel</b> in der Liste. Mit <b>Verbinden</b> geht es zu uns.`, skizze("claude.ai", h`<div class="skizze__marke"><img src="/dateien/bilder/d-kachel-v2.svg" alt="" width="36" height="36"><span><b>funnel</b><small>funnel.de</small></span></div><div class="skizze__knoepfe">${hierKlicken("Verbinden")}</div>`)],
     ["Erlauben", h`Du landest bei funnel. Prüf kurz, was Claude darf, und klick auf <b>Erlauben</b>.`, unsere],
     ["Losfragen", h`Öffne in Claude einen neuen Chat und füg diesen Satz ein.`, kopierfeld(PROBE)],
@@ -40,14 +40,14 @@ ${anleitung([
     ["Losfragen", h`Schalte funnel im neuen Chat über das MCP-Symbol ein und füg diesen Satz ein.`, kopierfeld(PROBE)],
   ])}`],
   werbekonto: ["Noch kein Werbekonto?", () => h`<p class="ein">Das Konto gehört immer dir und du zahlst direkt beim Anbieter.</p>
-<section class="absatz"><h2>Facebook und Instagram</h2><p>Du brauchst eine Facebook-Seite für deinen Betrieb. Das Werbekonto öffnest du im Werbeanzeigenmanager. Hinterlege dort eine Zahlungsart, sonst wird nichts gezeigt.</p><a class="knopf knopf--rand" href="https://www.facebook.com/adsmanager" target="_blank" rel="noopener">Werbeanzeigenmanager öffnen</a></section>
+<section class="absatz"><h2>Facebook und Instagram</h2><p>Du brauchst eine Facebook-Seite für deine Firma. Das Werbekonto öffnest du im Werbeanzeigenmanager. Hinterlege dort eine Zahlungsart, sonst wird nichts gezeigt.</p><a class="knopf knopf--rand" href="https://www.facebook.com/adsmanager" target="_blank" rel="noopener">Werbeanzeigenmanager öffnen</a></section>
 <section class="absatz"><h2>Google Ads</h2><p>Melde dich mit deinem Google-Konto an und folge den Fragen. Richte für dein Google-Konto auch einen Passkey ein, Google verlangt ihn für die Verbindung. Ein neuer Passkey kann einige Tage brauchen, bis er dafür gilt.</p><a class="knopf knopf--rand" href="https://ads.google.com" target="_blank" rel="noopener">Google Ads öffnen</a></section>`],
 };
 export function seiteHilfe(name = ""): Seite {
   const thema = HILFE[name];
   if (!thema) return seite404();
   return {
-    titel: thema[0],
-    html: h`${kopfzeile(thema[0], ["/", "Verbindungen"])}${thema[1]()}${name !== "werbekonto" && h`<p class="klein">Die Bilder sind vereinfacht nachgezeichnet. Je nach Version heißen Knöpfe etwas anders. Klappt etwas nicht? Schreib uns an <a href="mailto:hi@funnel.de">hi@funnel.de</a>.</p>`}`,
+    titel: thema[0], breit: true,
+    html: h`${kopfzeile(thema[0], ["/", "Start"])}${thema[1]()}${name !== "werbekonto" && h`<p class="klein">Die Bilder sind vereinfacht nachgezeichnet. Je nach Version heißen Knöpfe etwas anders. Klappt etwas nicht? Schreib uns an <a href="mailto:hi@funnel.de">hi@funnel.de</a>.</p>`}`,
   };
 }

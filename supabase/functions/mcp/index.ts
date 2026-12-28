@@ -5,7 +5,7 @@ import { WebStandardStreamableHTTPServerTransport } from "npm:@modelcontextproto
 import { z } from "npm:zod@4.1.13";
 import { GRUNDREGELN, THEMEN } from "../_geteilt/anleitungen.ts";
 import { datum, euro, Hinweis, json, melden } from "../_geteilt/antwort.ts";
-import { ABO_FEHLT, bericht, berichtText, heute, mitZugang, NETZE, plusTage, tageBis, vorschlagen, ZEITRAEUME, zeitraum } from "../_geteilt/arbeit.ts";
+import { aboFehlt, bericht, berichtText, heute, link, mitZugang, NETZE, plusTage, tageBis, vorschlagen, ZEITRAEUME, zeitraum } from "../_geteilt/arbeit.ts";
 import { hatAbo, type Konto, lesen, type Person, person, server as dienst } from "../_geteilt/db.ts";
 import { KNOEPFE, ortSuchen } from "../_geteilt/meta.ts";
 import { APP_URL, SUPABASE_AUSSEN } from "../_geteilt/umgebung.ts";
@@ -46,10 +46,18 @@ function bauen(p: Person, ki: string): McpServer {
 
   // Alle Abfragen über p.db laufen mit dem Token der Person, RLS gilt also auch hier.
   const konten = () => lesen<Konto[]>(p.db.from("werbekonten").select("*").eq("aktiv", true).order("name"));
+  /** Name je Workspace, nur wenn die Person mehrere hat. Sonst wäre er überflüssig. */
+  const workspaces = async () => {
+    const b = await lesen<{ id: string; name: string }[]>(p.db.from("betriebe").select("id, name"));
+    return new Map(b.length > 1 ? b.map((x) => [x.id, x.name]) : []);
+  };
   const waehlen = async (id: string | undefined, anbieter?: "meta" | "google"): Promise<Konto> => {
     const alle = (await konten()).filter((k) => !anbieter || k.anbieter === anbieter);
     if (!alle.length) throw new Hinweis(`Es ist noch kein Werbekonto${anbieter ? ` von ${NETZE[anbieter].name}` : ""} verbunden und ausgewählt. Das geht hier: ${APP_URL}`);
-    if (!id && alle.length > 1) throw new Hinweis(`Welches Konto? Gib die ID an:\n${alle.map((k) => `- ${k.name} (${NETZE[k.anbieter].name}): ${k.id}`).join("\n")}`);
+    if (!id && alle.length > 1) {
+      const w = await workspaces();
+      throw new Hinweis(`Welches Konto? Gib die ID an:\n${alle.map((k) => `- ${w.has(k.betrieb_id) ? `${w.get(k.betrieb_id)}: ` : ""}${k.name} (${NETZE[k.anbieter].name}): ${k.id}`).join("\n")}`);
+    }
     const k = id ? alle.find((x) => x.id === id) : alle[0];
     if (!k) throw new Hinweis("Dieses Werbekonto ist nicht verbunden oder nicht ausgewählt.");
     return k;
@@ -60,22 +68,25 @@ function bauen(p: Person, ki: string): McpServer {
 
   // ------------------------------------------------------------ Lesen (kostenlos)
 
-  werkzeug("ueberblick", "Überblick", "Zeigt, welche Werbekonten verbunden sind, ob das Abo läuft, welche Vorschläge auf Freigabe warten und was der nächste Schritt ist. Immer zuerst aufrufen.", {}, "lesen", async () => {
+  werkzeug("ueberblick", "Überblick", "Zeigt je Workspace (eine Firma), welche Werbekonten verbunden sind, ob das Abo läuft, welche Vorschläge auf Freigabe warten und was der nächste Schritt ist. Immer zuerst aufrufen.", {}, "lesen", async () => {
     const [betriebe, k, v, f] = await Promise.all([
-      lesen<{ id: string; name: string; tageslimit_cent: number }[]>(p.db.from("betriebe").select("id, name, tageslimit_cent").order("erstellt_am")),
+      lesen<{ id: string; name: string; warnung_ab_cent: number | null }[]>(p.db.from("betriebe").select("id, name, warnung_ab_cent").order("erstellt_am")),
       konten(),
-      lesen<{ anbieter: "meta" | "google"; status: string }[]>(p.db.from("verbindungen").select("anbieter, status")),
-      lesen<{ id: string; titel: string }[]>(p.db.from("freigaben").select("id, titel").eq("status", "offen").gt("laeuft_ab", new Date().toISOString()).limit(20)),
+      lesen<{ betrieb_id: string; anbieter: "meta" | "google"; status: string }[]>(p.db.from("verbindungen").select("betrieb_id, anbieter, status")),
+      lesen<{ id: string; betrieb_id: string; titel: string }[]>(p.db.from("freigaben").select("id, betrieb_id, titel").eq("status", "offen").gt("laeuft_ab", new Date().toISOString()).limit(20)),
     ]);
+    const abos = await Promise.all(betriebe.map((b) => hatAbo(b.id)));
     const zeilen = [`Heute ist der ${datum(heute())}.`];
-    for (const b of betriebe) {
-      const abo = await hatAbo(b.id);
-      zeilen.push(`Betrieb: ${b.name}. ${abo ? `Abo läuft: Lesen und Vorschläge sind möglich. Tageslimit je Werbekonto: ${euro(b.tageslimit_cent)}.` : "Kostenlos: Berichte lesen. Vorschläge für Anzeigen gehören zum Abo."}`);
-      for (const x of k.filter((x) => x.betrieb_id === b.id)) zeilen.push(`- Werbekonto ${x.name} (${NETZE[x.anbieter].name}, ${x.waehrung}), ID ${x.id}`);
+    if (betriebe.length > 1) zeilen.push(`Es gibt ${betriebe.length} Workspaces, jeder ist eine eigene Firma. Klär zuerst, um welche es geht, und vermische sie nicht.`);
+    for (const [i, b] of betriebe.entries()) {
+      zeilen.push(`Workspace: ${b.name}. ${abos[i] ? `Abo läuft: Lesen und Vorschläge sind möglich.${b.warnung_ab_cent ? ` Budget-Warnung ab ${euro(b.warnung_ab_cent)} am Tag je Werbekonto.` : ""}` : "Kostenlos: Berichte lesen. Vorschläge für Anzeigen gehören zum Abo."}`);
+      const meine = k.filter((x) => x.betrieb_id === b.id);
+      for (const x of meine) zeilen.push(`- Werbekonto ${x.name} (${NETZE[x.anbieter].name}, ${x.waehrung}), ID ${x.id}`);
+      if (!meine.length) zeilen.push(`- Noch kein Werbekonto verbunden und ausgewählt. Das geht hier: ${link(b.id)}`);
+      for (const x of v.filter((x) => x.betrieb_id === b.id && x.status === "erneuern")) zeilen.push(`- Achtung: Die Verbindung zu ${NETZE[x.anbieter].name} ist abgelaufen. Neu verbinden: ${link(b.id)}`);
+      for (const x of f.filter((x) => x.betrieb_id === b.id)) zeilen.push(`- Wartet auf Freigabe: ${x.titel}: ${APP_URL}/freigabe/${x.id}`);
     }
-    for (const x of v.filter((x) => x.status === "erneuern")) zeilen.push(`Achtung: Die Verbindung zu ${NETZE[x.anbieter].name} ist abgelaufen. Neu verbinden: ${APP_URL}`);
-    if (f.length) zeilen.push(`Wartet auf Freigabe:`, ...f.map((x) => `- ${x.titel}: ${APP_URL}/freigabe/${x.id}`));
-    zeilen.push(k.length ? `Nächster Schritt: ${f.length ? "die offenen Vorschläge ansehen." : "Bericht ansehen oder die nächste Anzeige planen."}` : `Nächster Schritt: Werbekonto verbinden und auswählen: ${APP_URL}`);
+    zeilen.push(`Nächster Schritt: ${!k.length ? "ein Werbekonto verbinden." : f.length ? "die offenen Vorschläge ansehen." : "Bericht ansehen oder die nächste Anzeige planen."}`);
     return zeilen.join("\n");
   });
 
@@ -96,20 +107,29 @@ function bauen(p: Person, ki: string): McpServer {
     return [`Kampagnen in ${k.name} (${NETZE[k.anbieter].name}):`, ...liste.slice(0, 60).map((c) => `- ${c.name} [${c.id}]: ${STATUS[c.status]}${c.tagesbudget_cent ? `, ${euro(c.tagesbudget_cent, k.waehrung)} am Tag` : ""}${c.ende ? `, bis ${datum(c.ende)}` : ""}`)].join("\n");
   });
 
-  werkzeug("bilder", "Bilder ansehen", "Bilder, die für Anzeigen hochgeladen wurden, mit ID. Dazu der Link zum Hochladen.", {}, "lesen", async () => {
-    const b = await lesen<{ id: string; name: string; breite: number; hoehe: number }[]>(p.db.from("bilder").select("id, name, breite, hoehe").order("erstellt_am", { ascending: false }).limit(50));
-    const hoch = `Neue Bilder hochladen: ${APP_URL}/bilder`;
-    return b.length ? [`Bilder:`, ...b.map((x) => `- ${x.name} [${x.id}], ${x.breite} × ${x.hoehe}${x.hoehe > x.breite ? ", hochkant" : x.hoehe === x.breite ? ", quadratisch" : ", quer"}`), hoch].join("\n") : `Noch keine Bilder da. ${hoch}`;
+  werkzeug("bilder", "Bilder ansehen", "Bilder, die für Anzeigen hochgeladen wurden, mit ID. Dazu der Link zum Hochladen. Bilder gehören immer zu einem Workspace.", { konto }, "lesen", async (e) => {
+    const nur = e.konto ? (await waehlen(e.konto)).betrieb_id : undefined;
+    const [betriebe, b] = await Promise.all([
+      lesen<{ id: string; name: string }[]>(p.db.from("betriebe").select("id, name").order("erstellt_am")),
+      lesen<{ id: string; betrieb_id: string; name: string; breite: number; hoehe: number }[]>(p.db.from("bilder").select("id, betrieb_id, name, breite, hoehe").order("erstellt_am", { ascending: false }).limit(200)),
+    ]);
+    return betriebe.filter((x) => !nur || x.id === nur).map((w) => {
+      const meine = b.filter((x) => x.betrieb_id === w.id).slice(0, 50), kopf = betriebe.length > 1 ? `Workspace ${w.name}. ` : "", hoch = `Neue Bilder hochladen: ${link(w.id, "bilder")}`;
+      return meine.length ? [`${kopf}Bilder:`, ...meine.map((x) => `- ${x.name} [${x.id}], ${x.breite} × ${x.hoehe}${x.hoehe > x.breite ? ", hochkant" : x.hoehe === x.breite ? ", quadratisch" : ", quer"}`), hoch].join("\n") : `${kopf}Noch keine Bilder da. ${hoch}`;
+    }).join("\n");
   });
 
   werkzeug("freigaben", "Freigaben ansehen", "Stand der letzten Vorschläge: wartet, freigegeben und gestartet, abgelehnt oder nicht geklappt. Hier nachsehen, bevor du sagst, dass etwas läuft.", {}, "lesen", async () => {
-    const f = await lesen<{ id: string; titel: string; art: string; status: string; meldung: string; laeuft_ab: string }[]>(p.db.from("freigaben").select("id, titel, art, status, meldung, laeuft_ab").order("erstellt_am", { ascending: false }).limit(15));
+    const [w, f] = await Promise.all([
+      workspaces(),
+      lesen<{ id: string; betrieb_id: string; titel: string; art: string; status: string; meldung: string; laeuft_ab: string }[]>(p.db.from("freigaben").select("id, betrieb_id, titel, art, status, meldung, laeuft_ab").order("erstellt_am", { ascending: false }).limit(15)),
+    ]);
     if (!f.length) return "Es gibt noch keine Vorschläge.";
     const ART: Record<string, string> = { anlegen: "neue Anzeige", starten: "einschalten", pausieren: "pausieren", budget: "Budget ändern" };
     return f.map((x) => {
       const abgelaufen = x.status === "offen" && x.laeuft_ab < new Date().toISOString();
       const stand = abgelaufen ? "abgelaufen, bitte neu vorschlagen" : { offen: `wartet auf Freigabe: ${APP_URL}/freigabe/${x.id}`, laeuft: "wird gerade ausgeführt", erledigt: "freigegeben und ausgeführt", abgelehnt: "abgelehnt", fehler: `nicht geklappt. ${x.meldung}` }[x.status];
-      return `- ${x.titel} (${ART[x.art]}): ${stand}`;
+      return `- ${w.has(x.betrieb_id) ? `${w.get(x.betrieb_id)}: ` : ""}${x.titel} (${ART[x.art]}): ${stand}`;
     }).join("\n");
   });
 
@@ -127,9 +147,10 @@ function bauen(p: Person, ki: string): McpServer {
     if (Number.isNaN(Date.parse(e.ende)) || e.ende <= heute()) throw new Hinweis(`Das Ende muss in der Zukunft liegen. Heute ist der ${datum(heute())}.`);
     if (e.ende > plusTage(heute(), 92)) throw new Hinweis("Bitte höchstens drei Monate planen. Verlängern geht jederzeit.");
   };
-  const fertig = (id: string, was: string, k: Konto, cent?: number, bis?: string) => [
+  const fertig = ({ id, warnung }: { id: string; warnung: string }, was: string, k: Konto, cent?: number, bis?: string) => [
     `Der Vorschlag liegt bereit, es ist noch nichts gestartet: ${was}.`,
     cent && bis ? `Kosten: im Schnitt ${euro(cent, k.waehrung)} am Tag, zusammen etwa ${euro(cent * tageBis(heute(), bis), k.waehrung)} bis ${datum(bis)}. An einzelnen Tagen kann es mehr oder weniger sein.` : "",
+    warnung && `Achtung, das bitte der Person sagen: ${warnung}`,
     `Ansehen und freigeben (nur die Person selbst, gilt 3 Tage): ${APP_URL}/freigabe/${id}`,
   ].filter(Boolean).join("\n");
 
@@ -144,7 +165,7 @@ function bauen(p: Person, ki: string): McpServer {
     anzeigen: z.array(z.strictObject({ bild: z.string().uuid().describe("ID aus bilder"), text: z.string().min(10).max(1500), ueberschrift: z.string().min(3).max(60) })).min(1).max(3),
   }, "vorschlagen", async (e) => {
     const k = await waehlen(e.konto, "meta");
-    if (!(await hatAbo(k.betrieb_id))) throw new Hinweis(ABO_FEHLT);
+    if (!(await hatAbo(k.betrieb_id))) throw new Hinweis(aboFehlt(k.betrieb_id));
     rahmen(e);
     if (e.alter_bis < e.alter_ab) throw new Hinweis("Das Alter passt nicht zusammen.");
     const [seiten, bilder] = await Promise.all([
@@ -152,20 +173,20 @@ function bauen(p: Person, ki: string): McpServer {
       lesen<{ id: string }[]>(p.db.from("bilder").select("id").eq("betrieb_id", k.betrieb_id).in("id", e.anzeigen.map((a) => a.bild))),
     ]);
     const passend = e.seite ? seiten.filter((s) => s.name.toLowerCase() === e.seite!.toLowerCase()) : seiten;
-    if (!seiten.length) throw new Hinweis(`Für Anzeigen auf Facebook und Instagram braucht es eine Facebook-Seite. Bitte Meta in funnel mit Schreibrechten verbinden: ${APP_URL}`);
+    if (!seiten.length) throw new Hinweis(`Für Anzeigen auf Facebook und Instagram braucht es eine Facebook-Seite. Bitte Meta in funnel mit Schreibrechten verbinden: ${link(k.betrieb_id)}`);
     if (passend.length !== 1) throw new Hinweis(`Welche Facebook-Seite? ${seiten.map((s) => s.name).join(", ")}`);
     const fehlt = e.anzeigen.find((a) => !bilder.some((b) => b.id === a.bild));
     if (fehlt) throw new Hinweis(`Das Bild ${fehlt.bild} gibt es nicht. Mit "bilder" siehst du alle.`);
     const ort = await mitZugang(k, (zg) => ortSuchen(zg, e.ort));
     const cent = Math.round(e.tagesbudget_euro * 100);
-    const id = await vorschlagen(p, ki, k, {
+    const neu = await vorschlagen(p, ki, k, {
       art: "anlegen", titel: e.titel, tagesbudget_cent: cent, ende: e.ende,
       entwurf: {
         seite_id: passend[0].externe_id, seite_name: passend[0].name, ziel_url: e.ziel_url, ort: { ...ort, umkreis_km: e.umkreis_km }, alter_ab: e.alter_ab, alter_bis: e.alter_bis,
         knopf: e.knopf, auftraggeber: e.auftraggeber, anzeigen: e.anzeigen.map((a) => ({ bild_id: a.bild, text: a.text, ueberschrift: a.ueberschrift })),
       },
     });
-    return fertig(id, `${e.anzeigen.length === 1 ? "eine Anzeige" : `${e.anzeigen.length} Anzeigen`} „${e.titel}“ in ${ort.name}${e.umkreis_km ? ` und ${e.umkreis_km} km drumherum` : ""}`, k, cent, e.ende);
+    return fertig(neu, `${e.anzeigen.length === 1 ? "eine Anzeige" : `${e.anzeigen.length} Anzeigen`} „${e.titel}“ in ${ort.name}${e.umkreis_km ? ` und ${e.umkreis_km} km drumherum` : ""}`, k, cent, e.ende);
   });
 
   werkzeug("google_anzeige_vorschlagen", "Google-Anzeige vorschlagen", "Bereitet eine Suchanzeige bei Google vor. Gehört zum Abo. Startet nichts: Die Person sieht alles in funnel und gibt es dort frei. Vorher anleitung (anzeigen_bauen) lesen und Texte, Ziel, Budget und Ende mit der Person klären.", {
@@ -176,14 +197,14 @@ function bauen(p: Person, ki: string): McpServer {
     hoechstgebot_euro: z.number().min(0.1).max(50).default(2).describe("Höchstens so viel kostet ein Klick"),
   }, "vorschlagen", async (e) => {
     const k = await waehlen(e.konto, "google");
-    if (!(await hatAbo(k.betrieb_id))) throw new Hinweis(ABO_FEHLT);
+    if (!(await hatAbo(k.betrieb_id))) throw new Hinweis(aboFehlt(k.betrieb_id));
     rahmen(e);
     const cent = Math.round(e.tagesbudget_euro * 100);
-    const id = await vorschlagen(p, ki, k, {
+    const neu = await vorschlagen(p, ki, k, {
       art: "anlegen", titel: e.titel, tagesbudget_cent: cent, ende: e.ende,
       entwurf: { ziel_url: e.ziel_url, ort: { name: e.ort, umkreis_km: e.umkreis_km }, titel: [...new Set(e.ueberschriften)], beschreibungen: [...new Set(e.beschreibungen)], suchbegriffe: [...new Set(e.suchbegriffe.map((t) => t.toLowerCase().trim()))], hoechstgebot_cent: Math.round(e.hoechstgebot_euro * 100) },
     });
-    return fertig(id, `eine Google-Suchanzeige „${e.titel}“ für ${e.ort} und ${e.umkreis_km} km drumherum`, k, cent, e.ende);
+    return fertig(neu, `eine Google-Suchanzeige „${e.titel}“ für ${e.ort} und ${e.umkreis_km} km drumherum`, k, cent, e.ende);
   });
 
   werkzeug("aenderung_vorschlagen", "Änderung vorschlagen", "Bereitet vor, eine Kampagne zu starten, zu pausieren oder ihr Tagesbudget zu ändern. Gehört zum Abo. Wirksam wird es erst, wenn die Person es in funnel freigibt.", {
@@ -193,8 +214,8 @@ function bauen(p: Person, ki: string): McpServer {
     const k = await waehlen(e.konto);
     if (e.aenderung === "budget" && !e.tagesbudget_euro) throw new Hinweis("Wie hoch soll das neue Tagesbudget sein?");
     const v = { art: e.aenderung, titel: "", kampagne_id: e.kampagne, tagesbudget_cent: e.aenderung === "budget" ? Math.round(e.tagesbudget_euro! * 100) : undefined } as Parameters<typeof vorschlagen>[3];
-    const id = await vorschlagen(p, ki, k, v);
-    return fertig(id, `„${v.titel}“ ${e.aenderung === "budget" ? `von ${euro(v.budget_vorher_cent!, k.waehrung)} auf ${euro(v.tagesbudget_cent!, k.waehrung)} am Tag ändern` : e.aenderung}`, k);
+    const neu = await vorschlagen(p, ki, k, v);
+    return fertig(neu, `„${v.titel}“ ${e.aenderung === "budget" ? `von ${euro(v.budget_vorher_cent!, k.waehrung)} auf ${euro(v.tagesbudget_cent!, k.waehrung)} am Tag ändern` : e.aenderung}`, k);
   });
 
   // Fertige Einstiege, die manche KI-Programme als Vorlage anbieten

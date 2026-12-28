@@ -6,9 +6,9 @@ import { $, $$, h, icon, klick, melden, tun } from "../werkzeug.ts";
 
 export function seiteBilder(): Seite {
   return {
-    titel: "Bilder",
-    html: h`${kopfzeile("Bilder", null, h`<label class="knopf">${icon("plus")}Hochladen<input type="file" id="datei" accept="image/jpeg,image/png,image/webp,image/heic" multiple class="nur-vorlesen"></label>`)}
-<p class="ein">Deine KI wählt daraus die Bilder für Anzeigen. Am besten wirken echte Fotos vom Handy: hochkant, bei Tageslicht, eine Sache im Bild.</p>
+    titel: "Bilder", breit: true,
+    html: h`${kopfzeile("Bilder", ["/", "Start"], h`<label class="knopf">${icon("plus")}Hochladen<input type="file" id="datei" accept="image/jpeg,image/png,image/webp,image/heic" multiple class="nur-vorlesen"></label>`)}
+<p class="ein">Daraus baut deine KI Anzeigen. Am besten wirken echte Fotos vom Handy, hochkant und bei Tageslicht.</p>
 ${S.bilder.length ? h`<ul class="bilder">${S.bilder.map((b) => h`<li><img data-bild="${b.id}" alt="${b.name}" width="${b.breite}" height="${b.hoehe}" loading="lazy"><span>${b.name}</span><button class="rund" data-weg="${b.id}" aria-label="${b.name} löschen">${icon("weg")}</button></li>`)}</ul>` : h`<p class="leer">Noch keine Bilder da.</p>`}`,
     async nach() {
       const wahl = $<HTMLInputElement>("#datei");

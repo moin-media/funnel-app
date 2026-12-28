@@ -53,7 +53,7 @@ export class Daten {
     if (!betriebe.length) { await ok(db.rpc("betrieb_sichern")); betriebe = await alle(); }
     const gemerkt = localStorage.getItem("funnel-betrieb");
     const betrieb = betriebe.find((b) => b.id === gemerkt) ?? betriebe[0];
-    if (!betrieb) throw new Fehler("Dein Betrieb konnte nicht geladen werden. Bitte lade die Seite neu.");
+    if (!betrieb) throw new Fehler("Dein Workspace konnte nicht geladen werden. Bitte lade die Seite neu.");
     const im = (t: string) => db.from(t).select("*").eq("betrieb_id", betrieb.id);
     const [mitglieder, einladungen, verbindungen, konten, freigaben, bilder, abos, aboLaeuft, einladungenAnMich, stand, kis] = await Promise.all([
       ok<Stand["mitglieder"]>(im("mitglieder").order("erstellt_am")),
@@ -77,6 +77,9 @@ export class Daten {
     };
   }
   betriebWechseln(id: string) { localStorage.setItem("funnel-betrieb", id); }
+  async betriebAnlegen(name: string) { this.betriebWechseln(await ok<string>(this.db.rpc("betrieb_anlegen", { name }))); }
+  /** Zu welchem Workspace gehört ein Vorschlag? Links aus der KI sollen gleich im richtigen landen. */
+  async betriebDerFreigabe(id: string) { return (await ok<{ betrieb_id: string } | null>(this.db.from("freigaben").select("betrieb_id").eq("id", id).maybeSingle()))?.betrieb_id; }
 
   protokoll(betrieb: string) { return ok<Protokoll[]>(this.db.from("protokoll").select("*").eq("betrieb_id", betrieb).order("id", { ascending: false }).limit(100)); }
   async betriebAendern(id: string, felder: Partial<Betrieb>) { if (!(await ok(this.db.from("betriebe").update(felder).eq("id", id).select("id"))).length) throw new Fehler("Das kann nur der Inhaber ändern."); }

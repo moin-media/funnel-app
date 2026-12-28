@@ -19,22 +19,24 @@ async function stripe(methode: "GET" | "POST" | "DELETE", pfad: string, felder?:
 export async function bezahlen(p: Person, betrieb: string): Promise<string> {
   if (!eingerichtet.stripe()) throw new Hinweis("Das Abo startet bald. Bis dahin kannst du alle Berichte kostenlos lesen.", 503);
   const abo = await lesen<{ status: string; stripe_kunde: string | null } | null>(server.from("abos").select("status, stripe_kunde").eq("betrieb_id", betrieb).maybeSingle());
-  if (abo && ["active", "trialing", "past_due"].includes(abo.status)) throw new Hinweis("Für diesen Betrieb läuft schon ein Abo.");
+  if (abo && ["active", "trialing", "past_due"].includes(abo.status)) throw new Hinweis("Für diesen Workspace läuft schon ein Abo.");
+  const { name } = await lesen<{ name: string }>(server.from("betriebe").select("name").eq("id", betrieb).single());
   const s = await stripe("POST", "checkout/sessions", {
     mode: "subscription", locale: "de", client_reference_id: betrieb,
     "line_items[0][price]": env("STRIPE_PREIS"), "line_items[0][quantity]": "1",
     ...(abo?.stripe_kunde ? { customer: abo.stripe_kunde, "customer_update[address]": "auto", "customer_update[name]": "auto" } : { customer_email: p.email }),
-    "subscription_data[metadata][betrieb_id]": betrieb,
+    // Der Name steht auch auf der Rechnung. Wer mehrere Workspaces hat, erkennt so, wofür sie ist.
+    "subscription_data[metadata][betrieb_id]": betrieb, "subscription_data[description]": `Workspace „${name}“`,
     billing_address_collection: "required", "tax_id_collection[enabled]": "true", "automatic_tax[enabled]": "true",
-    success_url: `${APP_URL}/preise?bezahlt=1`, cancel_url: `${APP_URL}/preise`,
+    success_url: `${APP_URL}/preise?bezahlt=1&w=${betrieb}`, cancel_url: `${APP_URL}/preise?w=${betrieb}`,
   });
   return s.url;
 }
 
 export async function verwalten(betrieb: string): Promise<string> {
   const abo = await lesen<{ stripe_kunde: string | null } | null>(server.from("abos").select("stripe_kunde").eq("betrieb_id", betrieb).maybeSingle());
-  if (!abo?.stripe_kunde) throw new Hinweis("Für diesen Betrieb gibt es noch kein Abo.");
-  return (await stripe("POST", "billing_portal/sessions", { customer: abo.stripe_kunde, locale: "de", return_url: `${APP_URL}/preise` })).url;
+  if (!abo?.stripe_kunde) throw new Hinweis("Für diesen Workspace gibt es noch kein Abo.");
+  return (await stripe("POST", "billing_portal/sessions", { customer: abo.stripe_kunde, locale: "de", return_url: `${APP_URL}/preise?w=${betrieb}` })).url;
 }
 
 export async function sofortBeenden(betrieb: string) {

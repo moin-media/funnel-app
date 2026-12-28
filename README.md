@@ -3,13 +3,16 @@
 funnel verbindet dein Werbekonto mit deiner KI. Du verbindest einmal Facebook und Instagram oder Google Ads, fügst funnel in
 Claude, ChatGPT oder innoGPT hinzu und fragst los: „Wie läuft meine Werbung?“
 
+Wer mehrere Firmen betreut, legt für jede einen **Workspace** an, mit eigenen Werbekonten, eigenem Team und eigenem Abo. Anlegen
+und Lesen ist kostenlos. Im Code heißt ein Workspace `betrieb`.
+
 **Die KI schlägt nur vor.** Eine Anzeige landet erst im Werbekonto, wenn ein Mensch sie in der App freigibt. Die KI selbst hat
 dafür kein Werkzeug.
 
 | | |
 |---|---|
 | Lesen | Berichte und Kampagnen, kostenlos |
-| Übertragen | Anzeigen anlegen, pausieren, Budget ändern, jeweils nach Freigabe, im Abo |
+| Übertragen | Anzeigen anlegen, pausieren, Budget ändern, jeweils nach Freigabe, im Abo (15 € im Monat je Workspace) |
 | Werbeplattformen | Facebook und Instagram, Google Ads (vor dem Start prüfen beide die App). LinkedIn Ads ist geplant |
 
 ## Aufbau
@@ -29,8 +32,10 @@ dafür kein Werkzeug.
 - Passwörter sieht funnel nie. Die Anmeldung läuft direkt bei Meta oder Google.
 - Zugänge liegen mit AES-256-GCM verschlüsselt in der Datenbank. Der Schlüssel liegt getrennt davon, nur der Server kommt heran.
 - Zugänge gehen nie an die KI und nie an den Browser.
-- Bei jeder Freigabe prüft der Server Abo und Tageslimit noch einmal, je Werbekonto immer nur eine gleichzeitig. Lässt sich das
-  Limit nicht sicher berechnen, startet er nichts.
+- Bei jeder Freigabe prüft der Server das Abo noch einmal und ob sich das Budget seit dem Vorschlag geändert hat, je Werbekonto
+  immer nur eine gleichzeitig.
+- Wer möchte, hinterlegt eine Budget-Warnung. Liegt eine Freigabe darüber oder lässt sich die Summe nicht sicher berechnen, passiert
+  erst nach einer zweiten Bestätigung etwas.
 - Eine Lücke gefunden? Siehe [SECURITY.md](SECURITY.md).
 
 ## Einrichten

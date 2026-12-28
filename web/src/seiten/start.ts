@@ -1,67 +1,103 @@
-// Die Startseite zeigt nur zwei Dinge: Sind die Werbekonten verbunden, und welche KI darf sie nutzen?
-import { kopfzeile, kopierfeld } from "../bausteine.ts";
-import { D, NETZ, neu, S } from "../stand.ts";
-import type { Anbieter, Konto, Seite, Verbindung } from "../typen.ts";
-import { $$, h, icon, klick, melden, tun, wenn } from "../werkzeug.ts";
+// Die Startseite stellt immer nur eine Frage: Einladung annehmen? Welches Werbekonto? Welche KI? Danach ist alles verbunden.
+import { kopfzeile, kopierfeld, zeileAuf } from "../bausteine.ts";
+import { D, gehen, laden, NETZ, neu, offen, S } from "../stand.ts";
+import type { Anbieter, Fertig, Konto, Seite, Verbindung } from "../typen.ts";
+import { $$, formular, h, icon, klick, melden, tag, tun, wenn } from "../werkzeug.ts";
 import { CLAUDE_LINK, PROBE } from "./hilfe.ts";
 
-type Lage = { text: string; art: "gut" | "wartet" | "schlecht" | ""; knopf: string; trennen?: string };
-
-function lage(a: Anbieter, v?: Verbindung): Lage {
-  if (!v) return { text: "Nicht verbunden", art: "", knopf: a === "meta" ? "Mit Facebook verbinden" : "Mit Google verbinden" };
-  const tage = v.laeuft_ab ? Math.ceil((Date.parse(v.laeuft_ab) - Date.now()) / 864e5) : 99;
-  if (v.status === "erneuern" || tage <= 0) return { text: "Verbindung abgelaufen", art: "schlecht", knopf: "Neu verbinden", trennen: v.id };
-  // Meta verlangt alle 60 Tage eine neue Bestätigung
-  if (tage <= 10) return { text: `Aktiv, aber nur noch ${tage === 1 ? "einen Tag" : `${tage} Tage`}`, art: "wartet", knopf: "Erneuern", trennen: v.id };
-  if (S.abo.laeuft && !v.schreiben) return { text: "Aktiv, darf bisher nur lesen", art: "wartet", knopf: "Anzeigen erlauben", trennen: v.id };
-  return { text: "Verbindung aktiv", art: "gut", knopf: "", trennen: v.id };
-}
-
-const konten = (liste: Konto[]) => h`<fieldset class="auswahl"><legend>${liste.some((k) => k.aktiv) ? "Das sieht deine KI:" : "Welche Werbekonten darf deine KI sehen?"}</legend>${liste.map((k) => h`<label><input type="checkbox" data-konto-an="${k.id}" ${wenn(k.aktiv, "checked")}><span>${k.name}</span></label>`)}</fieldset>`;
-
-function werbekonto(a: Anbieter) {
-  const v = S.verbindungen.find((x) => x.anbieter === a), meine = S.konten.filter((k) => k.anbieter === a);
-  if (!v && !S.stand[a]) return h`<li class="aus"><div><b>${NETZ[a]}</b><small>Folgt später</small></div></li>`;
-  const l = lage(a, v);
-  return h`<li><div><b>${NETZ[a]}</b><small class="lage ${l.art}">${l.text}</small></div>
-<div class="paar">${l.knopf && h`<button class="knopf knopf--klein" data-verbinden="${a}">${l.knopf}</button>`}${l.trennen && h`<button class="textknopf" data-trennen="${l.trennen}">Trennen</button>`}</div>${meine.length > 0 && konten(meine)}</li>`;
-}
-
+const ANBIETER: Anbieter[] = ["meta", "google"];
 const KIS = [
-  { name: "Claude", erkennt: /claude/i, knopf: h`<a class="knopf knopf--klein" href="${CLAUDE_LINK}" target="_blank" rel="noopener">Zu Claude hinzufügen</a><a href="/hilfe/claude">Anleitung</a>` },
-  { name: "ChatGPT", erkennt: /chatgpt|openai/i, knopf: h`<a class="knopf knopf--klein" href="/hilfe/chatgpt">Zu ChatGPT hinzufügen</a>` },
-  { name: "innoGPT", erkennt: /innogpt/i, knopf: h`<a class="knopf knopf--klein" href="/hilfe/innogpt">Zu innoGPT hinzufügen</a>` },
+  { name: "Claude", weg: "claude", erkennt: /claude/i, frage: "https://claude.ai/new?q=" },
+  { name: "ChatGPT", weg: "chatgpt", erkennt: /chatgpt|openai/i, frage: "https://chatgpt.com/?q=" },
+  { name: "innoGPT", weg: "innogpt", erkennt: /innogpt/i, frage: "" },
 ];
-const verbundeneKi = (name: string, id: string) => h`<li><div><b>${name}</b><small class="lage gut">Verbindung aktiv</small></div><div class="paar"><button class="textknopf" data-ki="${id}">Trennen</button></div></li>`;
-const kiZeilen = () => [
-  ...KIS.map((k) => {
-    const da = S.kis.find((x) => k.erkennt.test(x.name));
-    return da ? verbundeneKi(k.name, da.id) : h`<li><div><b>${k.name}</b><small class="lage">Nicht verbunden</small></div><div class="paar">${k.knopf}</div></li>`;
-  }),
-  ...S.kis.filter((x) => !KIS.some((k) => k.erkennt.test(x.name))).map((x) => verbundeneKi(x.name, x.id)),
-];
+const kiName = (name: string) => KIS.find((k) => k.erkennt.test(name))?.name ?? name;
 
-const einladungen = () => S.einladungenAnMich.map((e) => h`<div class="hinweis"><span><b>${e.von} lädt dich in das Team „${e.betrieb}“ ein.</b> Dann nutzt ihr dieselben Werbekonten. Nimm nur an, wenn du die Person kennst.</span><span class="paar"><button class="knopf knopf--klein" data-einladung="${e.id}" data-ja="1">Beitreten</button><button class="knopf knopf--klein knopf--rand" data-einladung="${e.id}">Ablehnen</button></span></div>`);
+type Lage = { text: string; art: "gut" | "wartet" | "schlecht"; knopf?: string };
+function lage(v: Verbindung): Lage {
+  const tage = v.laeuft_ab ? Math.ceil((Date.parse(v.laeuft_ab) - Date.now()) / 864e5) : 99;
+  if (v.status === "erneuern" || tage <= 0) return { text: "Abgelaufen", art: "schlecht", knopf: "Neu verbinden" };
+  // Meta verlangt alle 60 Tage eine neue Bestätigung
+  if (tage <= 10) return { text: `Läuft am ${tag(v.laeuft_ab!)} ab`, art: "wartet", knopf: "Verlängern" };
+  if (S.abo.laeuft && !v.schreiben) return { text: "Darf nur lesen", art: "wartet", knopf: "Anzeigen erlauben" };
+  return { text: "Verbunden", art: "gut" };
+}
+
+// ---------------------------------------------------------------- Auswahl
+
+const wahlKonto = (a: Anbieter) => S.stand[a]
+  ? h`<li><button class="wahl" data-verbinden="${a}"><b>${NETZ[a]}</b>${icon("pfeil")}</button></li>`
+  : h`<li><div class="wahl aus"><b>${NETZ[a]}</b><small>Kommt bald</small></div></li>`;
+/** Claude öffnet sich fertig ausgefüllt in einem neuen Fenster, hier erscheint gleichzeitig, wie es dort weitergeht. */
+const wahlKi = (k: typeof KIS[number]) => h`<li><a class="wahl" href="/hilfe/${k.weg}" ${wenn(k.weg === "claude", `data-dazu="${CLAUDE_LINK}"`)}><b>${k.name}</b>${icon("pfeil")}</a></li>`;
+const kontenWahl = (liste: Konto[], knopf: string) => h`<form class="auswahl" data-konten="${liste.map((k) => k.id).join(" ")}">${liste.map((k) => h`<label><input type="checkbox" name="konto" value="${k.id}" ${wenn(k.aktiv, "checked")}><span>${k.name}</span></label>`)}<button class="knopf">${knopf}</button></form>`;
+
+const frage = (schritt: string, titel: string, inhalt: Fertig, klein?: Fertig): Seite => ({ titel, html: h`${schritt && h`<p class="schritt">${schritt}</p>`}${kopfzeile(titel)}${inhalt}${klein && h`<p class="klein">${klein}</p>`}` });
+
+// ---------------------------------------------------------------- Alles verbunden
+
+const kontoZeile = (v: Verbindung) => {
+  const l = lage(v), k = S.konten.filter((x) => x.verbindung_id === v.id);
+  return zeileAuf(NETZ[v.anbieter], h`<small class="lage ${l.art}">${l.text}</small>`, h`${l.knopf && h`<button class="knopf" data-verbinden="${v.anbieter}">${l.knopf}</button>`}
+${k.length > 0 && h`<p>Diese Werbekonten sieht deine KI:</p>${kontenWahl(k, "Speichern")}`}<button class="textknopf" data-trennen="${v.id}">Verbindung trennen</button>`, l.art === "schlecht");
+};
+const kiZeile = (k: { id: string; name: string }) => zeileAuf(kiName(k.name), h`<small class="lage gut">Verbunden</small>`, h`<p>${kiName(k.name)} liest die ausgewählten Werbekonten aus all deinen Workspaces.</p><button class="textknopf" data-ki="${k.id}">Verbindung trennen</button>`);
+
+function verbindungen() {
+  const fehlen = ANBIETER.filter((a) => !S.verbindungen.some((v) => v.anbieter === a)), kiFehlt = KIS.filter((k) => !S.kis.some((x) => k.erkennt.test(x.name)));
+  return h`<ul class="liste">${S.verbindungen.map(kontoZeile)}${S.kis.map(kiZeile)}
+${fehlen.length + kiFehlt.length > 0 && zeileAuf("Mehr verbinden", "", h`<ul class="wahlen">${fehlen.map(wahlKonto)}${kiFehlt.map(wahlKi)}</ul>`)}</ul>`;
+}
+
+function seite(): Seite {
+  const einladung = S.einladungenAnMich[0];
+  if (einladung) return frage("", `Ins Team von „${einladung.betrieb}“?`, h`<p class="ein">${einladung.von} lädt dich ein. Ihr nutzt dann dieselben Werbekonten.</p><div class="entscheiden"><button class="knopf knopf--gross" data-einladung="${einladung.id}" data-ja="1">Beitreten</button><button class="knopf knopf--rand knopf--gross" data-einladung="${einladung.id}">Ablehnen</button></div>`, h`Nimm nur an, wenn du die Person kennst.`);
+
+  const konto = S.konten.some((k) => k.aktiv), ki = S.kis[0], geht = ANBIETER.some((a) => S.stand[a]);
+  if (!S.verbindungen.length && geht) return frage(ki ? "" : "Schritt 1 von 2", "Wo schaltest du Werbung?", h`<ul class="wahlen">${ANBIETER.map(wahlKonto)}</ul>`, h`Du meldest dich direkt dort an, dein Passwort sehen wir nie. <a href="/hilfe/werbekonto">Noch kein Werbekonto?</a>`);
+  if (S.verbindungen.length && !konto && !S.verbindungen.some((v) => lage(v).art === "schlecht")) return frage(ki ? "" : "Schritt 1 von 2", S.betriebe.length > 1 ? `Welche Werbekonten gehören zu „${S.betrieb.name}“?` : "Welche Werbekonten soll deine KI sehen?", kontenWahl(S.konten, "Weiter"));
+  if (!ki) return frage(geht ? "Schritt 2 von 2" : "", "Welche KI nutzt du?", h`<ul class="wahlen">${KIS.map(wahlKi)}</ul>`, geht ? undefined : h`Facebook und Google schalten wir gerade frei. Deine KI kannst du schon verbinden.`);
+
+  const wartet = S.freigaben.filter(offen), problem = S.verbindungen.find((v) => lage(v).art !== "gut"), k = KIS.find((x) => x.erkennt.test(ki.name));
+  if (!konto && !S.verbindungen.length) return { titel: "Fast fertig", html: h`${kopfzeile("Deine KI ist verbunden")}<p class="ein">Facebook und Google schalten wir gerade frei. Sobald es losgeht, verbindest du hier dein Werbekonto.</p>${verbindungen()}` };
+  return {
+    titel: "Verbunden",
+    html: h`${kopfzeile(problem ? (lage(problem).art === "schlecht" ? "Bitte einmal neu verbinden" : "Fast alles bereit") : "Alles verbunden")}
+${problem ? h`<p class="ein">${NETZ[problem.anbieter]}: ${lage(problem).text}.</p><button class="knopf knopf--gross" data-verbinden="${problem.anbieter}">${lage(problem).knopf}</button>` : h`<p class="ein">Frag deine KI zum Beispiel: „${PROBE}“</p>${k?.frage ? h`<a class="knopf knopf--gross" href="${k.frage}${encodeURIComponent(PROBE)}" target="_blank" rel="noopener">${k.name} fragen</a>` : kopierfeld(PROBE)}`}
+${wartet.length > 0 && h`<ul class="liste wartet">${wartet.map((f) => h`<li><a href="/freigabe/${f.id}"><b>${f.titel}</b><small class="lage wartet">Wartet auf dich</small>${icon("pfeil")}</a></li>`)}</ul>`}
+${verbindungen()}
+${!S.abo.laeuft && h`<p class="klein">Lesen ist kostenlos. Soll deine KI auch Anzeigen für dich vorbereiten? <a href="/preise">Das geht im Abo</a>.</p>`}`,
+  };
+}
 
 export function seiteStart(): Seite {
-  const konto = S.konten.some((k) => k.aktiv), fertig = konto && S.kis.length > 0;
   return {
-    titel: "Verbindungen",
-    html: h`${kopfzeile(fertig ? "Alles verbunden" : "Verbinde dein Werbekonto mit deiner KI")}${einladungen()}
-<section class="block"><h2>Dein Werbekonto</h2><ul class="verbindungen">${werbekonto("meta")}${werbekonto("google")}</ul>
-${!S.verbindungen.length && h`<p class="klein">Du meldest dich direkt beim Anbieter an, wir sehen dein Passwort nie. Noch kein Werbekonto? <a href="/hilfe/werbekonto">So legst du eins an</a>.</p>`}</section>
-<section class="block"><h2>Deine KI</h2><ul class="verbindungen">${kiZeilen()}</ul>
-${!S.kis.length && h`<p class="klein">Schon hinzugefügt? <button class="textknopf" id="pruefen">Noch einmal prüfen</button></p>`}</section>
-${fertig && h`<section class="block"><h2>Jetzt einfach losfragen</h2>${kopierfeld(PROBE)}</section>`}
-<p class="grundsatz">${icon("haken")}<span>${S.abo.laeuft ? "Deine KI liest Berichte und schlägt Anzeigen vor. Übertragen wird erst, wenn du freigibst." : h`Berichte lesen ist kostenlos. Damit deine KI auch Anzeigen ins Werbekonto übertragen kann, brauchst du das <a href="/preise">Abo für 15 € im Monat</a>.`}</span></p>`,
+    ...seite(),
     nach() {
-      for (const x of $$<HTMLInputElement>("[data-konto-an]")) x.onchange = () => void tun(x, async () => { await D.kontoWaehlen(x.dataset.kontoAn!, x.checked); await neu(); });
+      for (const f of $$<HTMLFormElement>("[data-konten]")) f.addEventListener("submit", (e) => {
+        e.preventDefault();
+        void tun(f.querySelector(".knopf"), async () => {
+          const an = new FormData(f).getAll("konto");
+          if (!an.length) return melden("Wähl mindestens ein Werbekonto aus.", true);
+          await Promise.all(f.dataset.konten!.split(" ").map((id) => D.kontoWaehlen(id, an.includes(id))));
+          await neu(); melden("Gespeichert.");
+        });
+      });
       klick("[data-trennen]", async (b) => {
         if (!confirm("Verbindung trennen? Wir löschen den Zugang sofort. Laufende Anzeigen laufen beim Anbieter weiter.")) return;
         await D.api("trennen", { verbindung: b.dataset.trennen! }); await neu(); melden("Getrennt.");
       });
       klick("[data-ki]", async (b) => { await D.kiTrennen(b.dataset.ki!); await neu(); melden("Getrennt."); });
-      klick("#pruefen", async () => { await neu(); if (!S.kis.length) melden("Noch keine KI verbunden."); });
     },
   };
 }
+
+/** Neuer Workspace: nur der Name, alles Weitere fragt danach die Startseite */
+export const seiteNeu = (): Seite => ({
+  titel: "Neuer Workspace",
+  html: h`${kopfzeile("Neuer Workspace")}<p class="ein">Für jede Firma einer, mit eigenen Werbekonten und eigenem Team. Kostenlos.</p>
+<form id="neu" class="formular"><label for="n">Name der Firma</label><input id="n" name="name" maxlength="80" required autocomplete="off"><button class="knopf knopf--gross">Anlegen</button></form>`,
+  nach() {
+    formular("#neu", async (feld) => { await D.betriebAnlegen(feld("name")); await laden(); gehen("/"); });
+  },
+});

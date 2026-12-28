@@ -3,6 +3,7 @@ import { Hinweis, json, melden } from "../_geteilt/antwort.ts";
 import { entscheiden, NETZE, trennen, verbindungSpeichern, verfuegbar } from "../_geteilt/arbeit.ts";
 import { hatAbo, istInhaber, istMitglied, lesen, type Person, person, protokoll, server } from "../_geteilt/db.ts";
 import { sha256Hex, verschluesseln, zufall } from "../_geteilt/krypto.ts";
+import { mailHtml, mailSenden, sicher } from "../_geteilt/mail.ts";
 import { unterschrieben } from "../_geteilt/meta.ts";
 import { bezahlen, echt, ereignis, sofortBeenden, verwalten } from "../_geteilt/stripe.ts";
 import { APP_URL, eingerichtet } from "../_geteilt/umgebung.ts";
@@ -60,7 +61,8 @@ const WEGE: Record<string, (p: Person, e: Eingabe) => Promise<unknown>> = {
     if (!zeile.length) throw new Hinweis("Diese Anmeldung ist abgelaufen. Bitte noch einmal auf „Verbinden“ klicken.");
     const [{ betrieb_id, anbieter: a, pruefwort }] = zeile;
     await mitgliedSein(p, betrieb_id);
-    return { verbindung: await verbindungSpeichern(p, betrieb_id, a, text(e, "code"), pruefwort, rueckruf(a)) };
+    await verbindungSpeichern(p, betrieb_id, a, text(e, "code"), pruefwort, rueckruf(a));
+    return { betrieb: betrieb_id };
   },
 
   "trennen": async (p, e) => {
@@ -70,7 +72,7 @@ const WEGE: Record<string, (p: Person, e: Eingabe) => Promise<unknown>> = {
     return {};
   },
 
-  "freigabe": async (p, e) => await entscheiden(p, uuid(e, "id"), e.ja === true),
+  "freigabe": async (p, e) => await entscheiden(p, uuid(e, "id"), e.ja === true, e.trotzdem === true),
 
   // Nachweis: Die Person hat ihre KI selbst verbunden und wusste, welche Daten dorthin gehen
   "ki/erlaubt": async (p, e) => {
@@ -92,7 +94,14 @@ const WEGE: Record<string, (p: Person, e: Eingabe) => Promise<unknown>> = {
     if (error?.code === "23505") throw new Hinweis("Diese Person ist schon eingeladen.");
     if (error) throw new Error(error.message);
     const { name } = await lesen<{ name: string }>(server.from("betriebe").select("name").eq("id", betrieb).single());
-    await einladungSenden(email, p.email, name);
+    // Geht die Mail nicht raus, gilt die Einladung trotzdem, sobald sich die Person mit dieser Adresse anmeldet.
+    await mailSenden({
+      an: email, antwortAn: p.email, betreff: `Einladung zu ${name} bei funnel`,
+      html: mailHtml({
+        titel: `Komm ins Team von ${sicher(name)}`, text: `${sicher(p.email)} hat dich zu funnel eingeladen. Dort nutzt ihr dieselben Werbekonten mit eurer KI.`,
+        knopf: "Einladung ansehen", klein: `Melde dich mit <b>${sicher(email)}</b> an, ohne Passwort. Die Einladung gilt 14 Tage. Du kennst die Person nicht? Dann lösch diese E-Mail einfach.`,
+      }),
+    });
     await protokoll({ betrieb_id: betrieb, user_id: p.id, quelle: "app", aktion: "eingeladen", text: `${email} eingeladen` });
     return {};
   },
@@ -126,21 +135,6 @@ const WEGE: Record<string, (p: Person, e: Eingabe) => Promise<unknown>> = {
     return { abgemeldet: !rest.length };
   },
 };
-
-async function einladungSenden(an: string, von: string, betrieb: string) {
-  const schluessel = Deno.env.get("RESEND_API_KEY"), absender = Deno.env.get("MAIL_VON");
-  if (!schluessel || !absender) return; // Die Einladung gilt trotzdem, sobald sich die Person mit dieser Adresse anmeldet
-  const sicher = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
-  const r = await fetch(Deno.env.get("RESEND_API_URL") || "https://api.resend.com/emails", {
-    method: "POST", headers: { authorization: `Bearer ${schluessel}`, "content-type": "application/json" }, signal: AbortSignal.timeout(15_000),
-    body: JSON.stringify({
-      from: absender, to: [an], reply_to: von, subject: `Einladung zu ${betrieb.replace(/[\r\n]/g, " ")} bei funnel`,
-      html: `<p>Hallo,</p><p>${sicher(von)} hat dich zu „${sicher(betrieb)}“ bei funnel eingeladen. Dort seht ihr gemeinsam eure Werbekonten.</p><p><a href="${APP_URL}">Jetzt anmelden</a>, und zwar mit dieser E-Mail-Adresse. Die Einladung gilt 14 Tage.</p>`,
-    }),
-  });
-  await r.body?.cancel();
-  if (!r.ok) melden("einladung", new Error(`Resend ${r.status}`));
-}
 
 /** Nachrichten von Stripe und Meta, ohne Anmeldung, dafür unterschrieben */
 async function vonAussen(weg: string, req: Request): Promise<Response | null> {

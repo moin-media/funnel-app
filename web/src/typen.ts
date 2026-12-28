@@ -2,7 +2,8 @@
 export type Anbieter = "meta" | "google";
 
 export interface Nutzer { id: string; email?: string }
-export interface Betrieb { id: string; name: string; tageslimit_cent: number }
+/** Ein Workspace: eine Firma mit eigenen Werbekonten, eigenem Team und eigenem Abo */
+export interface Betrieb { id: string; name: string; warnung_ab_cent: number | null }
 export interface Mitglied { user_id: string; email: string; rolle: "inhaber" | "mitglied" }
 export interface Einladung { id: string; email: string }
 export interface EinladungAnMich { id: string; betrieb: string; von: string }
@@ -47,9 +48,9 @@ export interface Stand {
 /** Antworten der Schnittstelle: Weg -> [Eingabe, Antwort] */
 export interface Schnittstelle {
   "stand": [Record<string, never>, Stand["stand"]];
-  "freigabe": [{ id: string; ja: boolean }, { status: string; meldung: string }];
+  "freigabe": [{ id: string; ja: boolean; trotzdem?: boolean }, { status: string; meldung: string }];
   "verbinden": [{ betrieb: string; anbieter: string; schreiben: boolean }, { url: string }];
-  "verbinden/abschliessen": [{ anbieter: string; code: string; zustand: string }, unknown];
+  "verbinden/abschliessen": [{ anbieter: string; code: string; zustand: string }, { betrieb: string }];
   "trennen": [{ verbindung: string }, unknown];
   "einladen": [{ betrieb: string; email: string }, unknown];
   "team/entfernen": [{ betrieb: string; user: string }, unknown];
@@ -63,8 +64,8 @@ export interface Schnittstelle {
 /** Beschriftung des Knopfs unter einer Meta-Anzeige */
 export const KNOPF = { mehr_dazu: "Mehr dazu", kontakt: "Kontakt aufnehmen", angebot_einholen: "Angebot einholen", jetzt_buchen: "Jetzt buchen", registrieren: "Registrieren", bewerben: "Jetzt bewerben" };
 
-/** Eine Seite der App. `ganz` heißt: ohne Menü. */
-export interface Seite { titel: string; ganz?: boolean; html: Fertig; nach?: () => void | Promise<void> }
+/** Eine Seite der App. `ganz` heißt: ohne Menü, `breit`: mehr Platz als eine schmale Spalte. */
+export interface Seite { titel: string; ganz?: boolean; breit?: boolean; html: Fertig; nach?: () => void | Promise<void> }
 
 /** Fehler, dessen Text die Person sehen darf */
 export class Fehler extends Error {}

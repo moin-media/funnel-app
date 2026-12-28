@@ -7,12 +7,12 @@ import { seiteEinstellungen, seiteLoeschen, seitePreise, seiteTeam, seiteVerlauf
 import { seiteFreigabe } from "./seiten/freigabe.ts";
 import { seiteHilfe } from "./seiten/hilfe.ts";
 import { seite404, seiteAnmelden, seiteBald, seiteLoeschung } from "./seiten/ohne-anmeldung.ts";
-import { seiteStart } from "./seiten/start.ts";
+import { seiteNeu, seiteStart } from "./seiten/start.ts";
 import { seiteErlauben, seiteVerbunden } from "./seiten/verbinden.ts";
 import { $, $$, h, kopieren, melden, tun, wert } from "./werkzeug.ts";
 
 const WEGE: [RegExp, (teil?: string) => Seite][] = [
-  [/^$/, seiteStart], [/^freigabe\/([\w-]+)$/, seiteFreigabe], [/^bilder$/, seiteBilder],
+  [/^$/, seiteStart], [/^neu$/, seiteNeu], [/^freigabe\/([\w-]+)$/, seiteFreigabe], [/^bilder$/, seiteBilder],
   [/^einstellungen$/, seiteEinstellungen], [/^team$/, seiteTeam], [/^preise$/, seitePreise],
   [/^verlauf$/, seiteVerlauf], [/^loeschen$/, seiteLoeschen], [/^hilfe\/(\w+)$/, seiteHilfe], [/^erlauben$/, seiteErlauben],
 ];
@@ -22,8 +22,7 @@ function zeigen(s: Seite) {
   const app = $("#app");
   document.title = `${s.titel} · funnel`;
   $("#meldung").className = "";
-  app.innerHTML = wert(s.ganz ? s.html : rahmen(s.html)); app.removeAttribute("aria-busy");
-  for (const w of $$<HTMLSelectElement>("#wechsel")) w.onchange = () => { D.betriebWechseln(w.value); void neu(); };
+  app.innerHTML = wert(s.ganz ? s.html : rahmen(s.html, s.breit)); app.removeAttribute("aria-busy");
   void s.nach?.();
 }
 function malen() {
@@ -38,6 +37,12 @@ document.addEventListener("click", (e) => {
   const k = ziel.closest<HTMLElement>("[data-kopieren]");
   if (k) return void tun(k, () => kopieren(k, k.dataset.kopieren!));
 
+  for (const m of $$<HTMLDetailsElement>(".menue[open]")) if (!m.contains(ziel)) m.open = false;
+  const w = ziel.closest<HTMLElement>("[data-workspace]");
+  if (w) return void tun(w, async () => { D.betriebWechseln(w.dataset.workspace!); await laden(); gehen("/"); });
+  const ab = ziel.closest<HTMLElement>("[data-abmelden]");
+  if (ab) return void tun(ab, async () => { await D.abmelden(); location.href = "/"; });
+
   const v = ziel.closest<HTMLElement>("[data-verbinden]");
   if (v) return void tun(v, async () => {
     // Im Team soll jeder wissen, wem er sein Konto gibt
@@ -46,14 +51,25 @@ document.addEventListener("click", (e) => {
   });
 
   const l = ziel.closest<HTMLElement>("[data-einladung]");
-  if (l) return void tun(l, async () => { await D.einladungBeantworten(l.dataset.einladung!, !!l.dataset.ja); await neu(); if (l.dataset.ja) melden("Willkommen im Team."); });
+  if (l) return void tun(l, async () => { await D.einladungBeantworten(l.dataset.einladung!, !!l.dataset.ja); await neu(); if (l.dataset.ja) melden(`Willkommen bei „${S.betrieb.name}“.`); });
 
   // Links innerhalb der App ohne Neuladen
   const a = ziel.closest<HTMLAnchorElement>("a[href]");
   if (!a || a.target || e.metaKey || e.ctrlKey || e.shiftKey || e.button || !S || a.origin !== location.origin) return;
+  if (a.dataset.dazu) window.open(a.dataset.dazu, "_blank", "noopener");
   e.preventDefault(); gehen(a.pathname + a.search);
 });
 addEventListener("popstate", () => { if (S) malen(); });
+addEventListener("keydown", (e) => { if (e.key === "Escape") for (const m of $$<HTMLDetailsElement>(".menue[open]")) { m.open = false; $("summary", m).focus(); } });
+
+// Die KI wird in einem anderen Fenster verbunden. Kommt die Person zurück, steht hier schon das Ergebnis.
+document.addEventListener("visibilitychange", async () => {
+  if (document.hidden || !S || !/^(|hilfe\/(claude|chatgpt|innogpt))$/.test(pfad())) return;
+  const vorher = new Set(S.kis.map((k) => k.id));
+  await laden().catch(() => {});
+  const neue = S.kis.find((k) => !vorher.has(k.id));
+  if (neue) { gehen("/"); melden(`${neue.name} ist verbunden.`); }
+});
 
 export async function starten() {
   if (!D) {
@@ -66,6 +82,11 @@ export async function starten() {
   if (!(await D.angemeldet())) return zeigen(seiteAnmelden(p === "erlauben" ? "Dann verbinden wir deine KI mit funnel. Wir schicken dir einen Code per E-Mail, ohne Passwort." : undefined));
   const v = /^verbunden\/(meta|google)$/.exec(p);
   if (v) return zeigen(seiteVerbunden(v[1] as Anbieter));
+  // Links aus der KI nennen den Workspace (?w=…) oder einen Vorschlag. Dann gleich dorthin wechseln.
+  const q = new URLSearchParams(location.search), freigabe = /^freigabe\/([\w-]+)$/.exec(p)?.[1];
+  const ziel = q.get("w") ?? (freigabe && await D.betriebDerFreigabe(freigabe).catch(() => null));
+  if (ziel) D.betriebWechseln(ziel);
+  if (q.has("w")) { q.delete("w"); history.replaceState(null, "", location.pathname + (q.size ? `?${q}` : "")); }
   await laden(); malen();
 }
 starten().catch((f) => {

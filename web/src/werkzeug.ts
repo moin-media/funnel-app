@@ -40,6 +40,7 @@ const Z = {
   kopie: '<path d="M7 7V3.5h9.5V13H13M3.5 7H13v9.5H3.5z"/>',
   weg: '<path d="m5 5 10 10M15 5 5 15"/>',
   plus: '<path d="M10 4v12M4 10h12"/>',
+  auf: '<path d="m5.5 8 4.5 4.5L14.5 8"/>',
 };
 export type Zeichen = keyof typeof Z;
 export const icon = (n: Zeichen) => new Fertig(`<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${Z[n]}</svg>`);

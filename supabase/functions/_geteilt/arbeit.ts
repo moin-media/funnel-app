@@ -74,38 +74,40 @@ export interface Vorschlag {
   budget_vorher_cent?: number; ende?: string; entwurf?: MetaEntwurf | GoogleEntwurf;
 }
 
-export const ABO_FEHLT = `Anzeigen anlegen und ändern gehört zum Abo. Berichte lesen bleibt kostenlos. Was enthalten ist, steht hier: ${APP_URL}/preise`;
+/** Adresse in der App, die gleich im richtigen Workspace landet */
+export const link = (betrieb: string, seite = "") => `${APP_URL}/${seite}?w=${betrieb}`;
+export const aboFehlt = (betrieb: string) => `Anzeigen anlegen und ändern gehört zum Abo. Berichte lesen bleibt kostenlos. Was enthalten ist, steht hier: ${link(betrieb, "preise")}`;
+const schreibenFehlt = (betrieb: string) => `funnel darf in diesem Werbekonto bisher nur lesen. Bitte hier einmal „Anzeigen erlauben“ anklicken: ${link(betrieb)}`;
 
-const SCHREIBEN_FEHLT = `funnel darf in diesem Werbekonto bisher nur lesen. Bitte hier einmal „Anzeigen erlauben“ anklicken: ${APP_URL}`;
-
-/** Laufende und neue Tagesbudgets zusammen dürfen das Tageslimit des Betriebs nicht übersteigen. */
-async function limitPruefen(k: Konto, z: Zugang, v: Vorschlag): Promise<void> {
-  if (v.art === "pausieren") return;
-  const [{ tageslimit_cent: limit }, alle] = await Promise.all([
-    lesen<{ tageslimit_cent: number }>(server.from("betriebe").select("tageslimit_cent").eq("id", k.betrieb_id).single()),
-    NETZE[k.anbieter].kampagnen(k, z),
-  ]);
-  // Im Zweifel nein: Was sich nicht berechnen lässt, zählt nicht als null.
+/** Passt der Vorschlag noch zum Werbekonto? Gibt eine Warnung zurück, wenn die selbst gesetzte Budget-Marke überschritten wird, sonst "". */
+async function pruefen(k: Konto, z: Zugang, v: Vorschlag): Promise<string> {
+  if (v.art === "pausieren") return "";
+  const { warnung_ab_cent: marke } = await lesen<{ warnung_ab_cent: number | null }>(server.from("betriebe").select("warnung_ab_cent").eq("id", k.betrieb_id).single());
+  if (v.art === "anlegen" && !marke) return "";
+  const alle = await NETZE[k.anbieter].kampagnen(k, z);
   if (v.art !== "anlegen") {
     const diese = alle.find((c) => c.id === v.kampagne_id);
     if (!diese) throw new Hinweis("Diese Kampagne gibt es im Werbekonto nicht mehr.");
     if ((v.art === "starten" ? v.tagesbudget_cent : v.budget_vorher_cent) !== diese.tagesbudget_cent) throw new Hinweis("Das Budget dieser Kampagne hat sich seit dem Vorschlag geändert. Bitte deine KI um einen neuen Vorschlag.");
   }
+  if (!marke || (v.art === "budget" && v.tagesbudget_cent! <= v.budget_vorher_cent!)) return "";
   const laufend = alle.filter((c) => ["laeuft", "in_pruefung", "problem"].includes(c.status) && c.id !== v.kampagne_id);
-  const unklar = laufend.find((c) => c.pro_tag_cent === null);
-  if (unklar) throw new Hinweis(`In diesem Konto läuft „${unklar.name}“ ohne Tagesbudget. Deshalb lässt sich euer Tageslimit nicht prüfen. Pausiere sie zuerst oder stell sie beim Anbieter auf ein Tagesbudget um.`);
-  const andere = laufend.reduce((s, c) => s + c.pro_tag_cent!, 0), neu = v.tagesbudget_cent!;
-  if (andere + neu > limit) {
-    throw new Hinweis(`Das wäre mehr als euer Tageslimit von ${euro(limit)} für dieses Konto${andere ? ` (es laufen schon ${euro(andere)} am Tag)` : ""}. Der Inhaber kann das Limit in funnel unter Einstellungen ändern: ${APP_URL}/einstellungen`);
-  }
+  const summe = laufend.reduce((s, c) => s + (c.pro_tag_cent ?? 0), v.tagesbudget_cent!), unklar = laufend.find((c) => c.pro_tag_cent === null);
+  const geld = (cent: number) => euro(cent, k.waehrung);
+  if (summe > marke) return `Zusammen mit laufenden Kampagnen wären es ${geld(summe)} am Tag in diesem Werbekonto. Die Budget-Warnung steht auf ${geld(marke)}.`;
+  // Im Zweifel nachfragen: Was sich nicht berechnen lässt, zählt nicht als null.
+  return unklar ? `„${unklar.name}“ läuft ohne Tagesbudget. Deshalb wissen wir nicht, ob es über der Budget-Warnung von ${geld(marke)} am Tag liegt.` : "";
 }
+
+/** Bricht eine Freigabe ab, ohne sie zu verbrauchen: Der Mensch soll erst die Warnung sehen. */
+class Rueckfrage extends Error {}
 
 const schluessel = (k: Konto) => `${k.anbieter}:${k.externe_id}`;
 
-export async function vorschlagen(p: Person, ki: string, k: Konto, v: Vorschlag): Promise<string> {
-  if (!(await hatAbo(k.betrieb_id))) throw new Hinweis(ABO_FEHLT, 402);
-  if (!(await lesen<{ schreiben: boolean }>(server.from("verbindungen").select("schreiben").eq("id", k.verbindung_id).single())).schreiben) throw new Hinweis(SCHREIBEN_FEHLT, 403);
-  await mitZugang(k, async (z) => {
+export async function vorschlagen(p: Person, ki: string, k: Konto, v: Vorschlag): Promise<{ id: string; warnung: string }> {
+  if (!(await hatAbo(k.betrieb_id))) throw new Hinweis(aboFehlt(k.betrieb_id), 402);
+  if (!(await lesen<{ schreiben: boolean }>(server.from("verbindungen").select("schreiben").eq("id", k.verbindung_id).single())).schreiben) throw new Hinweis(schreibenFehlt(k.betrieb_id), 403);
+  const warnung = await mitZugang(k, async (z) => {
     if (v.art !== "anlegen") {
       const c = (await NETZE[k.anbieter].kampagnen(k, z)).find((x) => x.id === v.kampagne_id);
       if (!c) throw new Hinweis("Diese Kampagne gibt es in dem Konto nicht. Die richtige ID steht in der Kampagnenliste.");
@@ -119,7 +121,7 @@ export async function vorschlagen(p: Person, ki: string, k: Konto, v: Vorschlag)
       if (v.art === "starten" && c.status === "laeuft") throw new Hinweis("Diese Kampagne läuft schon.");
       if (v.art === "pausieren" && c.status === "pausiert") throw new Hinweis("Diese Kampagne ist schon pausiert.");
     }
-    await limitPruefen(k, z, v);
+    return await pruefen(k, z, v);
   });
   const offen = await lesen<unknown[]>(server.from("freigaben").select("id").eq("betrieb_id", k.betrieb_id).eq("status", "offen").gt("laeuft_ab", new Date().toISOString()));
   if (offen.length >= 20) throw new Hinweis(`Es warten schon 20 Vorschläge auf eine Entscheidung. Bitte zuerst einige davon freigeben oder ablehnen, das Werkzeug „freigaben“ zeigt die Links.`);
@@ -128,14 +130,14 @@ export async function vorschlagen(p: Person, ki: string, k: Konto, v: Vorschlag)
     budget_vorher_cent: v.budget_vorher_cent, ende: v.ende, entwurf: v.entwurf ?? {}, angefragt_von: p.id, ki_name: ki,
   }).select("id").single());
   await protokoll({ betrieb_id: k.betrieb_id, user_id: p.id, quelle: "ki", ki_name: ki, aktion: "vorschlag", text: `Vorschlag: ${WAS[v.art]} „${v.titel}“` });
-  return f.id;
+  return { id: f.id, warnung };
 }
 
 const WAS = { anlegen: "Anzeige starten", starten: "Kampagne einschalten", pausieren: "Kampagne pausieren", budget: "Budget ändern für" };
 const GETAN = { anlegen: "Angelegt und gestartet", starten: "Eingeschaltet", pausieren: "Pausiert", budget: "Budget geändert" };
 
-/** Ein Mensch hat in der App entschieden. Führt genau den gespeicherten Inhalt aus, und das höchstens einmal. */
-export async function entscheiden(p: Person, id: string, ja: boolean): Promise<{ status: string; meldung: string }> {
+/** Ein Mensch hat in der App entschieden. Führt genau den gespeicherten Inhalt aus, und das höchstens einmal. `trotzdem`: Budget-Warnung gesehen. */
+export async function entscheiden(p: Person, id: string, ja: boolean, trotzdem = false): Promise<{ status: string; meldung: string }> {
   if (p.client) throw new Hinweis("Freigeben kann nur ein Mensch in der App.", 403);
   // RLS stellt sicher, dass der Vorschlag zum eigenen Betrieb gehört
   const f = await lesen(p.db.from("freigaben").select("*").eq("id", id).maybeSingle());
@@ -161,7 +163,8 @@ export async function entscheiden(p: Person, id: string, ja: boolean): Promise<{
   try {
     if (v.ende && v.ende < heute() && v.art !== "pausieren") throw new Hinweis("Das Enddatum liegt in der Vergangenheit.");
     kampagne = await mitZugang(k, async (z) => {
-      await limitPruefen(k, z, v);
+      const warnung = await pruefen(k, z, v);
+      if (warnung && !trotzdem) throw new Rueckfrage(warnung);
       const n = NETZE[k.anbieter];
       if (v.art === "starten") await n.starten(k, z, v.kampagne_id!);
       else if (v.art === "pausieren") await n.pausieren(k, z, v.kampagne_id!);
@@ -173,6 +176,10 @@ export async function entscheiden(p: Person, id: string, ja: boolean): Promise<{
       return v.kampagne_id!;
     });
   } catch (e) {
+    if (e instanceof Rueckfrage) {
+      await lesen(server.from("freigaben").update({ status: "offen", entschieden_von: null, entschieden_am: null }).eq("id", id).eq("status", "laeuft"));
+      return { status: "warnung", meldung: e.message };
+    }
     status = "fehler";
     melden("freigabe", e);
     meldung = e instanceof Hinweis ? e.message : "Der Anbieter hat gerade nicht richtig geantwortet. Schau im Werbekonto nach, bevor du es noch einmal versuchst.";
@@ -194,7 +201,7 @@ async function bildLaden(id: string, betrieb: string): Promise<{ daten: Uint8Arr
 
 // ---------------------------------------------------------------- Verbindung nach der Anmeldung speichern
 
-export async function verbindungSpeichern(p: Person, betrieb: string, anbieter: "meta" | "google", code: string, pruefwort: string, rueckruf: string): Promise<string> {
+export async function verbindungSpeichern(p: Person, betrieb: string, anbieter: "meta" | "google", code: string, pruefwort: string, rueckruf: string): Promise<void> {
   const n = NETZE[anbieter];
   const a = await n.einloesen({ code, pruefwort, rueckruf });
   const { konten, seiten } = await n.konten(a.zugang);
@@ -205,7 +212,6 @@ export async function verbindungSpeichern(p: Person, betrieb: string, anbieter: 
   await zugangSpeichern(v.id, a.zugang);
   await kontenSpeichern(betrieb, v.id, anbieter, konten, seiten);
   await protokoll({ betrieb_id: betrieb, user_id: p.id, quelle: "app", aktion: "verbunden", text: `${n.name} verbunden (${konten.length === 1 ? "1 Konto" : `${konten.length} Konten`})` });
-  return v.id;
 }
 
 async function kontenSpeichern(betrieb: string, verbindung: string, anbieter: "meta" | "google", konten: Awaited<ReturnType<Netz["konten"]>>["konten"], seiten: Awaited<ReturnType<Netz["konten"]>>["seiten"]) {
@@ -222,7 +228,12 @@ async function kontenSpeichern(betrieb: string, verbindung: string, anbieter: "m
 
 export async function trennen(verbindung: { id: string; betrieb_id: string; anbieter: "meta" | "google" }, wer: { user_id?: string; quelle: "app" | "system" }) {
   // Beim Anbieter abmelden, soweit möglich. Unsere Kopie löschen wir in jedem Fall.
-  await mitZugang({ verbindung_id: verbindung.id, anbieter: verbindung.anbieter }, (z) => NETZE[verbindung.anbieter].widerrufen(z)).catch((f) => melden("trennen", f));
+  // Dort gilt die Erlaubnis für funnel als Ganzes: Hängt dieselbe Anmeldung noch an einem anderen Workspace, muss sie bestehen bleiben.
+  // Google nennt uns keine Nutzerkennung, dort zählt, wer verbunden hat.
+  const { externe_id, verbunden_von } = await lesen<{ externe_id: string; verbunden_von: string }>(server.from("verbindungen").select("externe_id, verbunden_von").eq("id", verbindung.id).single());
+  const gleiche = server.from("verbindungen").select("id").eq("anbieter", verbindung.anbieter).neq("id", verbindung.id).limit(1);
+  const andere = await lesen<unknown[]>(verbindung.anbieter === "meta" ? gleiche.eq("externe_id", externe_id) : gleiche.eq("verbunden_von", verbunden_von));
+  if (!andere.length) await mitZugang({ verbindung_id: verbindung.id, anbieter: verbindung.anbieter }, (z) => NETZE[verbindung.anbieter].widerrufen(z)).catch((f) => melden("trennen", f));
   await lesen(server.from("verbindungen").delete().eq("id", verbindung.id));
   await protokoll({ betrieb_id: verbindung.betrieb_id, ...wer, aktion: "getrennt", text: `${NETZE[verbindung.anbieter].name} getrennt, Zugangsdaten gelöscht` });
 }

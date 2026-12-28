@@ -116,7 +116,7 @@ Deno.test("Anzeige vorschlagen: nichts passiert, bis ein Mensch freigibt", async
   gleich((await anna.db.storage.from("bilder").upload(pfad, new Blob([datei], { type: "image/jpeg" }))).error, null, "hochladen");
   bild = (await anna.db.from("bilder").insert({ betrieb_id: A, pfad, name: "Welpen", breite: 1080, hoehe: 1350 }).select("id").single()).data!.id;
   const vorher = (await stand()).meta.length;
-  for (const [aendern, wort] of [[{ sonderthema: true }, "Stellenanzeigen"], [{ ziel_url: "http://x.de" }, "https://"], [{ ende: "2020-01-01" }, "Zukunft"], [{ tagesbudget_euro: 16 }, "Tageslimit"], [{ ort: "Hamburg", anzeigen: [{ ...entwurf().anzeigen[0], bild: crypto.randomUUID() }] }, "gibt es nicht"]] as const) {
+  for (const [aendern, wort] of [[{ sonderthema: true }, "Stellenanzeigen"], [{ ziel_url: "http://x.de" }, "https://"], [{ ende: "2020-01-01" }, "Zukunft"], [{ ort: "Hamburg", anzeigen: [{ ...entwurf().anzeigen[0], bild: crypto.randomUUID() }] }, "gibt es nicht"]] as const) {
     const r = await m.ruf("meta_anzeige_vorschlagen", { ...entwurf(), ...aendern });
     wahr(r.fehler && r.text.includes(wort), `${wort}: ${r.text}`);
   }
@@ -137,15 +137,24 @@ Deno.test("Anzeige vorschlagen: nichts passiert, bis ein Mensch freigibt", async
   wahr(!JSON.stringify((await anna.db.from("freigaben").select("*")).data).includes("SEITEN-TOKEN"), "kein Token in den Daten");
 });
 
-Deno.test("Tageslimit zählt laufende Kampagnen mit, auch bei der Freigabe", async () => {
-  // es laufen 5 + 10 = 15 €, Limit 20 €
-  wahr((await m.ruf("aenderung_vorschlagen", { kampagne: "701", aenderung: "starten" })).text.includes("Tageslimit"), "8 € wären zu viel");
-  const r = await m.ruf("aenderung_vorschlagen", { kampagne: "702", aenderung: "budget", tagesbudget_euro: 9 });
-  wahr(r.text.includes("von 5 € auf 9 €"), r.text);
-  await anna.db.from("betriebe").update({ tageslimit_cent: 1600 }).eq("id", A);
-  const f = await api(anna, "freigabe", { id: r.text.match(/freigabe\/([0-9a-f-]{36})/)![1], ja: true });
-  gleich([f.d.status, f.d.meldung.includes("Tageslimit")], ["fehler", true], "Limit gilt bei der Freigabe erneut");
-  await anna.db.from("betriebe").update({ tageslimit_cent: 5000 }).eq("id", A);
+const ID = (t: string) => t.match(/freigabe\/([0-9a-f-]{36})/)![1];
+const warnen = async (cent: number | null) => gleich((await anna.db.from("betriebe").update({ warnung_ab_cent: cent }).eq("id", A).select("id")).data?.length, 1, "Budget-Warnung setzen");
+
+Deno.test("Budget-Warnung: fragt nach, sperrt aber nichts", async () => {
+  // es laufen 5 + 10 = 15 €
+  wahr(!(await m.ruf("aenderung_vorschlagen", { kampagne: "701", aenderung: "starten" })).text.includes("Budget-Warnung"), "ohne Marke keine Warnung");
+  await warnen(2000);
+  const r = await m.ruf("aenderung_vorschlagen", { kampagne: "701", aenderung: "starten" });
+  wahr(!r.fehler && r.text.includes("wären es 23 € am Tag") && r.text.includes("steht auf 20 €"), "die KI bekommt die Warnung, der Vorschlag gilt trotzdem: " + r.text);
+  const f = await api(anna, "freigabe", { id: ID(r.text), ja: true });
+  gleich([f.d.status, f.d.meldung.includes("23 €")], ["warnung", true], "erst nachfragen");
+  gleich((await stand()).meta.find((c: { id: string }) => c.id === "701").status, "PAUSED", "noch nichts passiert");
+  gleich((await anna.db.from("freigaben").select("status, entschieden_von").eq("id", ID(r.text)).single()).data, { status: "offen", entschieden_von: null }, "Vorschlag wartet weiter");
+  gleich((await api(anna, "freigabe", { id: ID(r.text), ja: true, trotzdem: true })).d.status, "erledigt", "zweiter Klick geht durch");
+  gleich((await stand()).meta.find((c: { id: string }) => c.id === "701").status, "ACTIVE", "läuft");
+  wahr(!(await m.ruf("aenderung_vorschlagen", { kampagne: "702", aenderung: "budget", tagesbudget_euro: 4 })).text.includes("Budget-Warnung"), "weniger ausgeben braucht keine Warnung");
+  gleich((await api(anna, "freigabe", { id: ID((await m.ruf("aenderung_vorschlagen", { kampagne: "701", aenderung: "pausieren" })).text), ja: true })).d.status, "erledigt", "Pausieren nie");
+  await warnen(null);
 });
 
 Deno.test("Budget, Pause, Ablehnen", async () => {
@@ -158,29 +167,29 @@ Deno.test("Budget, Pause, Ablehnen", async () => {
   gleich((await stand()).meta.find((c: { id: string }) => c.id === "701").status, "PAUSED", "abgelehnt heißt: nichts passiert");
 });
 
-Deno.test("Drei Freigaben gleichzeitig sprengen das Tageslimit nicht", async () => {
-  // Bisher läuft nur der Welpenkurs mit 10 €. Platz ist noch für genau eine weitere Anzeige.
-  await anna.db.from("betriebe").update({ tageslimit_cent: 2500 }).eq("id", A);
-  const ids = [];
-  for (const n of [1, 2, 3]) ids.push((await m.ruf("meta_anzeige_vorschlagen", { ...entwurf(), titel: `Parallel ${n}` })).text.match(/freigabe\/([0-9a-f-]{36})/)![1]);
+Deno.test("Drei Freigaben gleichzeitig: Nur was unter der Marke liegt, geht ohne Rückfrage durch", async () => {
+  // Bisher läuft nur der Welpenkurs mit 10 €. Unter 25 € ist noch Platz für genau eine weitere Anzeige.
+  await warnen(2500);
+  const ids: string[] = [];
+  for (const n of [1, 2, 3]) ids.push(ID((await m.ruf("meta_anzeige_vorschlagen", { ...entwurf(), titel: `Parallel ${n}` })).text));
   const r = await Promise.all(ids.map((id) => api(anna, "freigabe", { id, ja: true })));
   gleich(r.filter((x) => x.d.status === "erledigt").length, 1, JSON.stringify(r));
-  // Die anderen gehen auch danach nicht, weil das Limit erreicht ist
-  for (const id of ids) { const x = await api(anna, "freigabe", { id, ja: true }); wahr(x.d.status !== "erledigt", JSON.stringify(x.d)); }
+  for (const [i, id] of ids.entries()) if (r[i].d.status !== "erledigt") gleich((await api(anna, "freigabe", { id, ja: true })).d.status, "warnung", "auch danach erst fragen");
   gleich((await stand()).meta.filter((c: { name: string; status: string }) => c.name.startsWith("Parallel") && c.status === "ACTIVE").length, 1, "eine läuft");
-  await anna.db.from("betriebe").update({ tageslimit_cent: 5000 }).eq("id", A);
+  await warnen(null);
 });
 
-Deno.test("Im Zweifel nein: Kampagnen mit Problemen und ohne Tagesbudget zählen mit", async () => {
+Deno.test("Im Zweifel nachfragen: Kampagnen mit Problemen und ohne Tagesbudget zählen mit", async () => {
   const vorschlag = async () => await m.ruf("meta_anzeige_vorschlagen", { ...entwurf(), titel: "Zweifel" });
   const gruppe = (x: Record<string, unknown>) => ({ id: "g", effective_status: "ACTIVE", ...x });
+  await warnen(5000);
   await stellen({ zusatz: [{ id: "900", name: "Teuer", status: "WITH_ISSUES", adsets: [gruppe({ daily_budget: "50000" })] }] });
-  wahr((await vorschlag()).text.includes("Tageslimit"), "Kampagne mit Problem zählt");
+  wahr((await vorschlag()).text.includes("Budget-Warnung"), "Kampagne mit Problem zählt");
   await stellen({ zusatz: [{ id: "900", name: "Gesamtbudget", status: "ACTIVE", adsets: [gruppe({ lifetime_budget: "100000", start_time: "2026-12-01T00:00:00+0100", end_time: "2099-12-11T00:00:00+0100" })] }] });
-  wahr(!(await vorschlag()).fehler, "langes Gesamtbudget wird auf Tage umgelegt");
+  wahr(!(await vorschlag()).text.includes("Budget-Warnung"), "langes Gesamtbudget wird auf Tage umgelegt");
   await stellen({ zusatz: [{ id: "900", name: "Rätsel", status: "ACTIVE", adsets: [gruppe({})] }] });
-  const r = await vorschlag(); wahr(r.fehler && r.text.includes("„Rätsel“ ohne Tagesbudget"), r.text);
-  await stellen({ zusatz: [] });
+  const r = await vorschlag(); wahr(!r.fehler && r.text.includes("„Rätsel“ läuft ohne Tagesbudget"), r.text);
+  await stellen({ zusatz: [] }); await warnen(null);
   // Budget nach dem Vorschlag beim Anbieter geändert: Freigegeben wird nur, was der Mensch gesehen hat
   const id = (await m.ruf("aenderung_vorschlagen", { kampagne: "701", aenderung: "starten" })).text.match(/freigabe\/([0-9a-f-]{36})/)![1];
   await stellen({ budget701: "4000" });
@@ -246,6 +255,42 @@ Deno.test("Meta-Löschanfrage: nur mit echter Unterschrift, löscht Zugangsdaten
   gleich(r.url, `${APP}/loeschung/${r.confirmation_code}`, "Statusseite");
   gleich((await dora.db.from("verbindungen").select("id")).data, [], "Verbindung weg");
   gleich((await api(null, "loeschung", { code: r.confirmation_code })).status, 200, "Code gilt");
+});
+
+Deno.test("Mehrere Workspaces: getrennte Konten, eigenes Abo, eigenes Team, eine KI", async () => {
+  const mo = await neuerNutzer("mo"), M1 = await betriebVon(mo);
+  const neu = await mo.db.rpc("betrieb_anlegen", { name: "  Malerbetrieb Nord " }), M2 = neu.data as string;
+  gleich([neu.error, (await mo.db.from("betriebe").select("name").eq("id", M2).single()).data], [null, { name: "Malerbetrieb Nord" }], "angelegt");
+  // Dieselbe Meta-Anmeldung in beiden Workspaces, je Firma ein anderes Konto ausgewählt
+  await verbinden(mo, M1, "code-lesen-99"); await verbinden(mo, M2, "code-lesen-99");
+  const { data: k } = await mo.db.from("werbekonten").select("id, betrieb_id, name");
+  gleich(k!.length, 4, "beide Konten in beiden Workspaces");
+  const von = (b: string, n: string) => k!.find((x) => x.betrieb_id === b && x.name === n)!.id;
+  await mo.db.from("werbekonten").update({ aktiv: true }).in("id", [von(M1, "Pfotenglück"), von(M2, "Zweitkonto")]);
+  const kiMo = await kiAnmelden(mo), x = await mcp(kiMo.token), u = (await x.ruf("ueberblick")).text;
+  wahr(u.includes("Es gibt 2 Workspaces") && u.indexOf("Mein Betrieb") < u.indexOf("Pfotenglück") && u.indexOf("Pfotenglück") < u.indexOf("Malerbetrieb Nord") && u.indexOf("Malerbetrieb Nord") < u.indexOf("Zweitkonto"), u);
+  wahr((await x.ruf("bericht")).text.includes("Malerbetrieb Nord: Zweitkonto"), "Nachfrage nennt den Workspace");
+  const b = (await x.ruf("bilder")).text; wahr(b.includes(`/bilder?w=${M1}`) && b.includes(`/bilder?w=${M2}`), b);
+  const nur = (await x.ruf("bilder", { konto: von(M2, "Zweitkonto") })).text; wahr(!nur.includes(M1) && nur.includes(M2), nur);
+  // Das Abo gilt nur für den Workspace, für den bezahlt wurde
+  await abo(M2);
+  wahr((await x.ruf("aenderung_vorschlagen", { konto: von(M1, "Pfotenglück"), kampagne: "702", aenderung: "pausieren" })).text.includes(`/preise?w=${M1}`), "erster Workspace ohne Abo");
+  wahr((await x.ruf("aenderung_vorschlagen", { konto: von(M2, "Zweitkonto"), kampagne: "702", aenderung: "pausieren" })).text.includes("nur lesen"), "zweiter mit Abo");
+  // Team nur im zweiten Workspace
+  const lea = await neuerNutzer("lea");
+  await api(mo, "einladen", { betrieb: M2, email: lea.email });
+  gleich((await lea.db.rpc("einladung_beantworten", { einladung: (await lea.db.rpc("meine_einladungen")).data[0].id, ja: true })).data, M2, "Lea tritt bei");
+  gleich((await lea.db.from("betriebe").select("name")).data, [{ name: "Malerbetrieb Nord" }], "Lea sieht nur diesen Workspace");
+  // In einem Workspace trennen lässt den anderen verbunden. Erst beim letzten melden wir uns bei Meta ab.
+  const vid = async (w: string) => (await mo.db.from("verbindungen").select("id").eq("betrieb_id", w).single()).data!.id, vorher = (await stand()).widerrufen.length;
+  await api(mo, "trennen", { verbindung: await vid(M1) });
+  gleich((await stand()).widerrufen.length, vorher, "Meta bleibt für den zweiten Workspace erlaubt");
+  wahr((await x.ruf("bericht")).text.includes("Zweitkonto"), "der andere liest weiter");
+  await api(mo, "trennen", { verbindung: await vid(M2) });
+  gleich((await stand()).widerrufen.length, vorher + 1, "jetzt abgemeldet");
+  // Einen löschen, der andere und die Anmeldung bleiben
+  gleich((await api(mo, "betrieb/loeschen", { betrieb: M2, sicher: "löschen" })).d, { abgemeldet: false }, "zweiten löschen");
+  gleich((await mo.db.from("betriebe").select("id")).data, [{ id: M1 }], "erster bleibt");
 });
 
 Deno.test("Einladen, trennen, alles löschen", async () => {

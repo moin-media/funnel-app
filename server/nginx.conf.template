@@ -1,0 +1,62 @@
+# App und MCP-Server unter einer Adresse. ${SUPABASE_URL} füllt der Container beim Start aus (start.envsh).
+resolver ${NGINX_LOCAL_RESOLVERS} valid=60s ipv6=off;
+
+server {
+    listen 80;
+    root /usr/share/nginx/html;
+    charset utf-8;
+    server_tokens off;
+    absolute_redirect off;
+    access_log off; # Rückwege von Meta und Google tragen Einmal-Codes in der Adresse
+    gzip on;
+    gzip_vary on;
+    gzip_types text/css text/javascript application/javascript application/json image/svg+xml;
+
+    set $supabase "${SUPABASE_URL}";
+
+    # --- Für KI-Programme: der MCP-Server und sein Ausweis, der ihnen sagt, wo man sich anmeldet ---
+    location = /mcp {
+        include /etc/nginx/weitergabe.inc;
+        proxy_pass $supabase/functions/v1/mcp;
+    }
+    location ~ ^/\.well-known/oauth-protected-resource(/mcp)?$ {
+        include /etc/nginx/weitergabe.inc;
+        proxy_pass $supabase/functions/v1/mcp/ausweis;
+    }
+
+    # --- Schnittstelle der App ---
+    location ^~ /api/ {
+        include /etc/nginx/weitergabe.inc;
+        rewrite ^/api/(.*)$ /functions/v1/api/$1 break;
+        proxy_pass $supabase;
+    }
+
+    # --- Oberfläche ---
+    location / {
+        try_files $uri /index.html;
+        add_header Cache-Control "public, max-age=0, must-revalidate" always;
+        add_header X-Robots-Tag "noindex, nofollow" always;
+        add_header Strict-Transport-Security "max-age=31536000" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Referrer-Policy "no-referrer" always;
+        add_header Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()" always;
+        # Keine fremden Skripte, kein Einbetten in andere Seiten: hier werden Werbekonten freigegeben
+        add_header Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob: ${SUPABASE_URL_BROWSER}; connect-src 'self' ${SUPABASE_URL_BROWSER}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" always;
+        add_header X-Frame-Options "DENY" always;
+    }
+    # Namen enthalten eine Versionsnummer
+    location ~ ^/dateien/(bilder|schrift)/ {
+        try_files $uri =404;
+        add_header Cache-Control "public, max-age=31536000, immutable" always;
+        add_header X-Content-Type-Options "nosniff" always;
+    }
+    location /dateien/ {
+        try_files $uri =404;
+        add_header Cache-Control "public, max-age=0, must-revalidate" always;
+        add_header X-Content-Type-Options "nosniff" always;
+    }
+    location = /robots.txt {
+        default_type text/plain;
+        return 200 "User-agent: *\nDisallow: /\n";
+    }
+}

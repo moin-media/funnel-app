@@ -1,0 +1,11 @@
+# Läuft beim Start des Containers, bevor nginx seine Vorlage ausfüllt. Liest SUPABASE_URL und SUPABASE_PUBLISHABLE_KEY,
+# prüft sie und schreibt /config.json für den Browser. Ohne die beiden Werte zeigt die App "startet bald".
+# SUPABASE_URL_BROWSER braucht nur, wer lokal testet: die Adresse, unter der der Browser Supabase erreicht.
+SUPABASE_URL="${SUPABASE_URL:-}"; SUPABASE_URL="${SUPABASE_URL%/}"; SUPABASE_PUBLISHABLE_KEY="${SUPABASE_PUBLISHABLE_KEY:-}"
+SUPABASE_URL_BROWSER="${SUPABASE_URL_BROWSER:-$SUPABASE_URL}"
+if ! echo "$SUPABASE_URL $SUPABASE_URL_BROWSER" | grep -qxE 'https?://[A-Za-z0-9._:-]+ https?://[A-Za-z0-9._:-]+' || ! echo "$SUPABASE_PUBLISHABLE_KEY" | grep -qxE 'sb_publishable_[A-Za-z0-9_-]+'; then
+    [ -z "$SUPABASE_URL$SUPABASE_PUBLISHABLE_KEY" ] || echo "funnel: SUPABASE_URL oder SUPABASE_PUBLISHABLE_KEY stimmt nicht. Erwartet: https://….supabase.co und sb_publishable_…" >&2
+    SUPABASE_URL=""; SUPABASE_URL_BROWSER=""; SUPABASE_PUBLISHABLE_KEY=""
+fi
+export SUPABASE_URL SUPABASE_URL_BROWSER
+printf '{"supabaseUrl": "%s", "schluessel": "%s"}\n' "$SUPABASE_URL_BROWSER" "$SUPABASE_PUBLISHABLE_KEY" > /usr/share/nginx/html/config.json

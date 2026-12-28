@@ -1,0 +1,39 @@
+{
+  // Lokale Entwicklung und Tests (supabase start). Für das echte Projekt siehe README.
+  "$schema": "https://supabase.com/schemas/config/v1.json",
+  "project_id": "funnel",
+  "api": { "enabled": true, "port": 54321, "schemas": ["public"], "extra_search_path": ["public", "extensions"], "max_rows": 500 },
+  "db": { "port": 54322, "shadow_port": 54320, "major_version": 17, "migrations": { "enabled": true }, "seed": { "enabled": false } },
+  "local_smtp": { "enabled": true, "port": 54324 },
+  "storage": { "enabled": true, "file_size_limit": "10MiB" },
+  "auth": {
+    "enabled": true,
+    "site_url": "http://127.0.0.1:8095",
+    "additional_redirect_urls": ["http://127.0.0.1:8095"],
+    "jwt_expiry": 3600,
+    "enable_refresh_token_rotation": true,
+    "refresh_token_reuse_interval": 10,
+    "enable_signup": true,
+    "enable_anonymous_sign_ins": false,
+    "rate_limit": { "email_sent": 200, "token_refresh": 300, "sign_in_sign_ups": 200, "token_verifications": 200 },
+    "email": {
+      "enabled": true,
+      "enable_confirmations": true,
+      "max_frequency": "1s",
+      "otp_length": 6,
+      "otp_expiry": 900,
+      "template": {
+        "magic_link": { "subject": "{{ .Token }} ist dein Code für funnel", "content_path": "./supabase/vorlagen/code.html" },
+        "confirmation": { "subject": "{{ .Token }} ist dein Code für funnel", "content_path": "./supabase/vorlagen/code.html" }
+      }
+    },
+    // Damit melden sich Claude, ChatGPT und innoGPT an
+    "oauth_server": { "enabled": true, "authorization_url_path": "/erlauben", "allow_dynamic_registration": true }
+  },
+  "edge_runtime": { "enabled": true, "policy": "per_worker", "deno_version": 2 },
+  "functions": {
+    // Beide prüfen die Anmeldung selbst (Rückrufe von Meta, Google und Stripe kommen ohne Anmeldung)
+    "api": { "verify_jwt": false },
+    "mcp": { "verify_jwt": false }
+  }
+}

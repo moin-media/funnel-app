@@ -1,0 +1,242 @@
+// Alles, was App und MCP-Server gemeinsam tun: Konten öffnen, Berichte rechnen, Vorschläge anlegen und ausführen.
+import { datum, euro, Hinweis, melden, zahl } from "./antwort.ts";
+import { hatAbo, type Konto, lesen, type Person, protokoll, server, type Zugang, zugangLesen, zugangSpeichern } from "./db.ts";
+import { google, googleAnlegen } from "./google.ts";
+import { meta, metaAnlegen } from "./meta.ts";
+import { type Ebene, type GoogleEntwurf, type MetaEntwurf, type Netz, NeuVerbinden, type Zeile, type Zeitraum } from "./netz.ts";
+import { APP_URL, eingerichtet } from "./umgebung.ts";
+
+export const NETZE: Record<"meta" | "google", Netz> = { meta, google };
+
+/** Welche Anbieter darf diese Person verbinden? Mit META_NUR_FUER / GOOGLE_NUR_FUER vorab nur für eigene Tests. */
+export function verfuegbar(anbieter: "meta" | "google", email: string): boolean {
+  if (!eingerichtet[anbieter]()) return false;
+  const nur = Deno.env.get(anbieter === "meta" ? "META_NUR_FUER" : "GOOGLE_NUR_FUER");
+  return !nur || nur.toLowerCase().split(/[,\s]+/).includes(email.toLowerCase());
+}
+
+/** Führt etwas mit gültigem Zugang aus. Abgelaufene Zugänge werden erneuert oder als "neu verbinden" markiert. */
+export async function mitZugang<T>(k: { verbindung_id: string; anbieter: "meta" | "google" }, tun: (z: Zugang) => Promise<T>): Promise<T> {
+  try {
+    const alt = await zugangLesen(k.verbindung_id);
+    const z = await NETZE[k.anbieter].auffrischen(alt);
+    if (z.access !== alt.access) await zugangSpeichern(k.verbindung_id, z);
+    return await tun(z);
+  } catch (f) {
+    if (f instanceof NeuVerbinden) await lesen(server.from("verbindungen").update({ status: "erneuern" }).eq("id", k.verbindung_id));
+    throw f;
+  }
+}
+
+// ---------------------------------------------------------------- Zeiträume und Berichte
+
+const TAG = 86_400_000;
+const iso = (d: Date) => d.toISOString().slice(0, 10);
+/** Heutiges Datum in Deutschland */
+export const heute = () => new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Berlin" }).format(new Date());
+export const plusTage = (tag: string, n: number) => iso(new Date(Date.parse(tag + "T12:00:00Z") + n * TAG));
+export const tageBis = (von: string, bis: string) => Math.round((Date.parse(bis + "T12:00:00Z") - Date.parse(von + "T12:00:00Z")) / TAG) + 1;
+
+export const ZEITRAEUME = ["heute", "gestern", "letzte_7_tage", "letzte_30_tage", "dieser_monat", "letzter_monat"] as const;
+export type ZeitName = typeof ZEITRAEUME[number];
+
+export function zeitraum(name: ZeitName, h = heute()): Zeitraum {
+  const monat = h.slice(0, 8) + "01";
+  switch (name) {
+    case "heute": return { von: h, bis: h };
+    case "gestern": return { von: plusTage(h, -1), bis: plusTage(h, -1) };
+    case "letzte_7_tage": return { von: plusTage(h, -7), bis: plusTage(h, -1) };
+    case "letzte_30_tage": return { von: plusTage(h, -30), bis: plusTage(h, -1) };
+    case "dieser_monat": return { von: monat, bis: h };
+    case "letzter_monat": { const ende = plusTage(monat, -1); return { von: ende.slice(0, 8) + "01", bis: ende }; }
+  }
+}
+export function davor(z: Zeitraum): Zeitraum {
+  const n = tageBis(z.von, z.bis);
+  return { von: plusTage(z.von, -n), bis: plusTage(z.von, -1) };
+}
+
+export interface Bericht { zeit: Zeitraum; zeilen: Zeile[]; summe: Omit<Zeile, "id" | "name">; vorher: Omit<Zeile, "id" | "name"> }
+const summe = (z: Zeile[]) => z.reduce((s, r) => ({ ausgaben_cent: s.ausgaben_cent + r.ausgaben_cent, gezeigt: s.gezeigt + r.gezeigt, klicks: s.klicks + r.klicks, anfragen: s.anfragen + r.anfragen }), { ausgaben_cent: 0, gezeigt: 0, klicks: 0, anfragen: 0 });
+
+export async function bericht(k: Konto, ebene: Ebene, zeit: Zeitraum): Promise<Bericht> {
+  return await mitZugang(k, async (z) => {
+    const n = NETZE[k.anbieter];
+    const [zeilen, vor] = await Promise.all([n.bericht(k, z, ebene, zeit), n.bericht(k, z, "konto", davor(zeit))]);
+    return { zeit, zeilen, summe: summe(zeilen), vorher: summe(vor) };
+  });
+}
+
+// ---------------------------------------------------------------- Vorschläge
+
+export interface Vorschlag {
+  art: "anlegen" | "starten" | "pausieren" | "budget"; titel: string; kampagne_id?: string; tagesbudget_cent?: number;
+  budget_vorher_cent?: number; ende?: string; entwurf?: MetaEntwurf | GoogleEntwurf;
+}
+
+export const ABO_FEHLT = `Anzeigen anlegen und ändern gehört zum Abo. Berichte lesen bleibt kostenlos. Was enthalten ist, steht hier: ${APP_URL}/preise`;
+
+const SCHREIBEN_FEHLT = `funnel darf in diesem Werbekonto bisher nur lesen. Bitte hier einmal „Anzeigen erlauben“ anklicken: ${APP_URL}`;
+
+/** Laufende und neue Tagesbudgets zusammen dürfen das Tageslimit des Betriebs nicht übersteigen. */
+async function limitPruefen(k: Konto, z: Zugang, v: Vorschlag): Promise<void> {
+  if (v.art === "pausieren") return;
+  const [{ tageslimit_cent: limit }, alle] = await Promise.all([
+    lesen<{ tageslimit_cent: number }>(server.from("betriebe").select("tageslimit_cent").eq("id", k.betrieb_id).single()),
+    NETZE[k.anbieter].kampagnen(k, z),
+  ]);
+  // Im Zweifel nein: Was sich nicht berechnen lässt, zählt nicht als null.
+  if (v.art !== "anlegen") {
+    const diese = alle.find((c) => c.id === v.kampagne_id);
+    if (!diese) throw new Hinweis("Diese Kampagne gibt es im Werbekonto nicht mehr.");
+    if ((v.art === "starten" ? v.tagesbudget_cent : v.budget_vorher_cent) !== diese.tagesbudget_cent) throw new Hinweis("Das Budget dieser Kampagne hat sich seit dem Vorschlag geändert. Bitte deine KI um einen neuen Vorschlag.");
+  }
+  const laufend = alle.filter((c) => ["laeuft", "in_pruefung", "problem"].includes(c.status) && c.id !== v.kampagne_id);
+  const unklar = laufend.find((c) => c.pro_tag_cent === null);
+  if (unklar) throw new Hinweis(`In diesem Konto läuft „${unklar.name}“ ohne Tagesbudget. Deshalb lässt sich euer Tageslimit nicht prüfen. Pausiere sie zuerst oder stell sie beim Anbieter auf ein Tagesbudget um.`);
+  const andere = laufend.reduce((s, c) => s + c.pro_tag_cent!, 0), neu = v.tagesbudget_cent!;
+  if (andere + neu > limit) {
+    throw new Hinweis(`Das wäre mehr als euer Tageslimit von ${euro(limit)} für dieses Konto${andere ? ` (es laufen schon ${euro(andere)} am Tag)` : ""}. Der Inhaber kann das Limit in funnel unter Einstellungen ändern: ${APP_URL}/einstellungen`);
+  }
+}
+
+const schluessel = (k: Konto) => `${k.anbieter}:${k.externe_id}`;
+
+export async function vorschlagen(p: Person, ki: string, k: Konto, v: Vorschlag): Promise<string> {
+  if (!(await hatAbo(k.betrieb_id))) throw new Hinweis(ABO_FEHLT, 402);
+  if (!(await lesen<{ schreiben: boolean }>(server.from("verbindungen").select("schreiben").eq("id", k.verbindung_id).single())).schreiben) throw new Hinweis(SCHREIBEN_FEHLT, 403);
+  await mitZugang(k, async (z) => {
+    if (v.art !== "anlegen") {
+      const c = (await NETZE[k.anbieter].kampagnen(k, z)).find((x) => x.id === v.kampagne_id);
+      if (!c) throw new Hinweis("Diese Kampagne gibt es in dem Konto nicht. Die richtige ID steht in der Kampagnenliste.");
+      v.titel = c.name.slice(0, 200) || "Kampagne";
+      v.ende = c.ende ?? undefined;
+      if (v.art === "budget") {
+        if (c.tagesbudget_cent === null) throw new Hinweis("Diese Kampagne hat kein einfaches Tagesbudget. Bitte ändere es direkt beim Anbieter.");
+        v.budget_vorher_cent = c.tagesbudget_cent;
+      } else v.tagesbudget_cent = c.tagesbudget_cent ?? undefined;
+      if (v.art === "starten" && c.tagesbudget_cent === null) throw new Hinweis("Diese Kampagne hat kein Tagesbudget, das funnel prüfen kann. Bitte starte sie direkt beim Anbieter.");
+      if (v.art === "starten" && c.status === "laeuft") throw new Hinweis("Diese Kampagne läuft schon.");
+      if (v.art === "pausieren" && c.status === "pausiert") throw new Hinweis("Diese Kampagne ist schon pausiert.");
+    }
+    await limitPruefen(k, z, v);
+  });
+  const offen = await lesen<unknown[]>(server.from("freigaben").select("id").eq("betrieb_id", k.betrieb_id).eq("status", "offen").gt("laeuft_ab", new Date().toISOString()));
+  if (offen.length >= 20) throw new Hinweis(`Es warten schon 20 Vorschläge auf eine Entscheidung. Bitte zuerst einige davon freigeben oder ablehnen, das Werkzeug „freigaben“ zeigt die Links.`);
+  const f = await lesen<{ id: string }>(server.from("freigaben").insert({
+    betrieb_id: k.betrieb_id, werbekonto_id: k.id, konto_schluessel: schluessel(k), art: v.art, titel: v.titel, kampagne_id: v.kampagne_id, tagesbudget_cent: v.tagesbudget_cent,
+    budget_vorher_cent: v.budget_vorher_cent, ende: v.ende, entwurf: v.entwurf ?? {}, angefragt_von: p.id, ki_name: ki,
+  }).select("id").single());
+  await protokoll({ betrieb_id: k.betrieb_id, user_id: p.id, quelle: "ki", ki_name: ki, aktion: "vorschlag", text: `Vorschlag: ${WAS[v.art]} „${v.titel}“` });
+  return f.id;
+}
+
+const WAS = { anlegen: "Anzeige starten", starten: "Kampagne einschalten", pausieren: "Kampagne pausieren", budget: "Budget ändern für" };
+const GETAN = { anlegen: "Angelegt und gestartet", starten: "Eingeschaltet", pausieren: "Pausiert", budget: "Budget geändert" };
+
+/** Ein Mensch hat in der App entschieden. Führt genau den gespeicherten Inhalt aus, und das höchstens einmal. */
+export async function entscheiden(p: Person, id: string, ja: boolean): Promise<{ status: string; meldung: string }> {
+  if (p.client) throw new Hinweis("Freigeben kann nur ein Mensch in der App.", 403);
+  // RLS stellt sicher, dass der Vorschlag zum eigenen Betrieb gehört
+  const f = await lesen(p.db.from("freigaben").select("*").eq("id", id).maybeSingle());
+  if (!f) throw new Hinweis("Diesen Vorschlag gibt es nicht.", 404);
+  const k = await lesen<Konto>(server.from("werbekonten").select("*").eq("id", f.werbekonto_id).single());
+  if (ja && !(await hatAbo(f.betrieb_id))) throw new Hinweis("Zum Freigeben brauchst du das Abo.", 402);
+  if (ja && !k.aktiv) throw new Hinweis("Dieses Werbekonto ist in funnel ausgeschaltet.");
+  // Hängt eine alte Ausführung (Server mittendrin beendet), gibt sie das Konto nach zehn Minuten wieder frei
+  if (ja) await lesen(server.from("freigaben").update({ status: "fehler", meldung: "Das wurde unterbrochen. Schau im Werbekonto nach, bevor du es noch einmal versuchst." })
+    .eq("konto_schluessel", schluessel(k)).eq("status", "laeuft").lt("entschieden_am", new Date(Date.now() - 600_000).toISOString()));
+  // Nur eine Anfrage gewinnt: doppelte Klicks lösen nichts doppelt aus. Je Werbekonto läuft immer nur eine Freigabe (freigaben_nacheinander).
+  const { data: meine, error } = await server.from("freigaben").update({ status: ja ? "laeuft" : "abgelehnt", entschieden_von: p.id, entschieden_am: new Date().toISOString() })
+    .eq("id", id).eq("status", "offen").gt("laeuft_ab", new Date().toISOString()).select("id");
+  if (error?.code === "23505") throw new Hinweis("Für dieses Werbekonto wird gerade schon etwas ausgeführt. Bitte versuch es gleich noch einmal.", 409);
+  if (error) throw new Error("Datenbank: " + error.message);
+  if (!meine.length) throw new Hinweis("Dieser Vorschlag ist schon entschieden oder abgelaufen.", 409);
+  if (!ja) {
+    await protokoll({ betrieb_id: f.betrieb_id, user_id: p.id, quelle: "app", aktion: "abgelehnt", text: `Abgelehnt: ${WAS[f.art as keyof typeof WAS]} „${f.titel}“` });
+    return { status: "abgelehnt", meldung: "" };
+  }
+  const v: Vorschlag = { art: f.art, titel: f.titel, kampagne_id: f.kampagne_id ?? undefined, tagesbudget_cent: f.tagesbudget_cent ?? undefined, budget_vorher_cent: f.budget_vorher_cent ?? undefined, ende: f.ende ?? undefined, entwurf: f.entwurf };
+  let status = "erledigt", meldung = "", kampagne = f.kampagne_id as string | null;
+  try {
+    if (v.ende && v.ende < heute() && v.art !== "pausieren") throw new Hinweis("Das Enddatum liegt in der Vergangenheit.");
+    kampagne = await mitZugang(k, async (z) => {
+      await limitPruefen(k, z, v);
+      const n = NETZE[k.anbieter];
+      if (v.art === "starten") await n.starten(k, z, v.kampagne_id!);
+      else if (v.art === "pausieren") await n.pausieren(k, z, v.kampagne_id!);
+      else if (v.art === "budget") await n.budget(k, z, v.kampagne_id!, v.tagesbudget_cent!);
+      else {
+        const a = { titel: v.titel, tagesbudget_cent: v.tagesbudget_cent!, ende: v.ende! };
+        return k.anbieter === "meta" ? await metaAnlegen(k, z, a, v.entwurf as MetaEntwurf, bildLaden) : await googleAnlegen(k, z, a, v.entwurf as GoogleEntwurf);
+      }
+      return v.kampagne_id!;
+    });
+  } catch (e) {
+    status = "fehler";
+    melden("freigabe", e);
+    meldung = e instanceof Hinweis ? e.message : "Der Anbieter hat gerade nicht richtig geantwortet. Schau im Werbekonto nach, bevor du es noch einmal versuchst.";
+  }
+  await lesen(server.from("freigaben").update({ status, meldung, kampagne_id: kampagne }).eq("id", id));
+  await protokoll({ betrieb_id: f.betrieb_id, user_id: p.id, quelle: "app", aktion: f.art, ok: status === "erledigt",
+    text: status === "erledigt" ? `${GETAN[f.art as keyof typeof GETAN]}: „${f.titel}“${f.tagesbudget_cent ? `, ${euro(f.tagesbudget_cent)} am Tag` : ""}${f.ende ? `, bis ${datum(f.ende)}` : ""}` : `Nicht geklappt: „${f.titel}“. ${meldung}` });
+  return { status, meldung };
+}
+
+async function bildLaden(id: string, betrieb: string): Promise<{ daten: Uint8Array; name: string }> {
+  const b = await lesen<{ pfad: string; name: string } | null>(server.from("bilder").select("pfad, name").eq("id", id).eq("betrieb_id", betrieb).maybeSingle());
+  if (!b) throw new Hinweis("Ein Bild aus dem Vorschlag wurde gelöscht.");
+  if (!new RegExp(`^${betrieb}/[A-Za-z0-9_-]+\\.(jpg|jpeg|png)$`).test(b.pfad)) throw new Error("Bild: ungültiger Pfad");
+  const { data, error } = await server.storage.from("bilder").download(b.pfad);
+  if (error) throw new Error("Bild: " + error.message);
+  return { daten: new Uint8Array(await data.arrayBuffer()), name: b.name };
+}
+
+// ---------------------------------------------------------------- Verbindung nach der Anmeldung speichern
+
+export async function verbindungSpeichern(p: Person, betrieb: string, anbieter: "meta" | "google", code: string, pruefwort: string, rueckruf: string): Promise<string> {
+  const n = NETZE[anbieter];
+  const a = await n.einloesen({ code, pruefwort, rueckruf });
+  const { konten, seiten } = await n.konten(a.zugang);
+  if (!konten.length) throw new Hinweis(`Bei ${n.name} haben wir kein Werbekonto gefunden, auf das du Zugriff hast.`);
+  const v = await lesen<{ id: string }>(server.from("verbindungen").upsert({
+    betrieb_id: betrieb, anbieter, externe_id: a.externe_id, name: a.name, schreiben: a.schreiben, status: "aktiv", verbunden_von: p.id, verbunden_am: new Date().toISOString(), laeuft_ab: a.laeuft_ab ?? null,
+  }, { onConflict: "betrieb_id,anbieter,externe_id" }).select("id").single());
+  await zugangSpeichern(v.id, a.zugang);
+  await kontenSpeichern(betrieb, v.id, anbieter, konten, seiten);
+  await protokoll({ betrieb_id: betrieb, user_id: p.id, quelle: "app", aktion: "verbunden", text: `${n.name} verbunden (${konten.length === 1 ? "1 Konto" : `${konten.length} Konten`})` });
+  return v.id;
+}
+
+async function kontenSpeichern(betrieb: string, verbindung: string, anbieter: "meta" | "google", konten: Awaited<ReturnType<Netz["konten"]>>["konten"], seiten: Awaited<ReturnType<Netz["konten"]>>["seiten"]) {
+  const alt = await lesen<{ externe_id: string }[]>(server.from("werbekonten").select("externe_id").eq("verbindung_id", verbindung));
+  const bekannt = new Set(alt.map((x) => x.externe_id)), da = new Set(konten.map((x) => x.externe_id));
+  const weg = [...bekannt].filter((x) => !da.has(x));
+  if (weg.length) await lesen(server.from("werbekonten").delete().eq("verbindung_id", verbindung).in("externe_id", weg));
+  await lesen(server.from("werbekonten").upsert(konten.map((k) => ({ betrieb_id: betrieb, verbindung_id: verbindung, anbieter, externe_id: k.externe_id, name: k.name, waehrung: k.waehrung, verwaltung_id: k.verwaltung_id ?? null })), { onConflict: "verbindung_id,externe_id" }));
+  // Nur ein Konto? Dann gibt es nichts auszuwählen.
+  if (konten.length === 1 && !bekannt.size) await lesen(server.from("werbekonten").update({ aktiv: true }).eq("verbindung_id", verbindung));
+  await lesen(server.from("seiten").delete().eq("verbindung_id", verbindung));
+  if (seiten.length) await lesen(server.from("seiten").insert(seiten.map((s) => ({ betrieb_id: betrieb, verbindung_id: verbindung, externe_id: s.externe_id, name: s.name, instagram_id: s.instagram_id ?? null }))));
+}
+
+export async function trennen(verbindung: { id: string; betrieb_id: string; anbieter: "meta" | "google" }, wer: { user_id?: string; quelle: "app" | "system" }) {
+  // Beim Anbieter abmelden, soweit möglich. Unsere Kopie löschen wir in jedem Fall.
+  await mitZugang({ verbindung_id: verbindung.id, anbieter: verbindung.anbieter }, (z) => NETZE[verbindung.anbieter].widerrufen(z)).catch((f) => melden("trennen", f));
+  await lesen(server.from("verbindungen").delete().eq("id", verbindung.id));
+  await protokoll({ betrieb_id: verbindung.betrieb_id, ...wer, aktion: "getrennt", text: `${NETZE[verbindung.anbieter].name} getrennt, Zugangsdaten gelöscht` });
+}
+
+// ---------------------------------------------------------------- Texte für die KI
+
+export function berichtText(k: Konto, b: Bericht, ebene: Ebene): string {
+  const z = (r: Omit<Zeile, "id" | "name">) =>
+    `${euro(r.ausgaben_cent, k.waehrung)} ausgegeben, ${zahl(r.gezeigt)}-mal gezeigt, ${zahl(r.klicks)} Klicks${r.klicks ? ` (${euro(Math.round(r.ausgaben_cent / r.klicks), k.waehrung)} je Klick)` : ""}, ${zahl(r.anfragen)} Anfragen${r.anfragen ? ` (${euro(Math.round(r.ausgaben_cent / r.anfragen), k.waehrung)} je Anfrage)` : ""}`;
+  return [
+    `Werbekonto: ${k.name} (${NETZE[k.anbieter].name}), ${datum(b.zeit.von)} bis ${datum(b.zeit.bis)}`,
+    `Zusammen: ${z(b.summe)}`,
+    `Zeitraum davor: ${z(b.vorher)}`,
+    ...(ebene === "konto" ? [] : b.zeilen.length ? [`Je ${ebene === "kampagne" ? "Kampagne" : "Anzeige"}:`, ...b.zeilen.slice(0, 50).map((r) => `- ${r.name} [${r.id}]: ${z(r)}`)] : ["In diesem Zeitraum wurde nichts gezeigt."]),
+    k.anbieter === "meta" ? "Anfragen = Ergebnisse, die Meta als Kontakt, Formular oder Nachricht zählt." : "Anfragen = Conversions, die in Google Ads eingerichtet sind.",
+  ].join("\n");
+}

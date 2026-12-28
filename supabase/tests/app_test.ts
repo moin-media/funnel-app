@@ -1,0 +1,286 @@
+// Der ganze Weg über nginx, echte Anmeldung und die Übungsserver: verbinden, KI anschließen, vorschlagen, freigeben, bezahlen, löschen.
+import { createHmac } from "node:crypto";
+import { Client } from "npm:@modelcontextprotocol/sdk@1.32.3/client/index.js";
+import { StreamableHTTPClientTransport } from "npm:@modelcontextprotocol/sdk@1.32.3/client/streamableHttp.js";
+import { admin, APP, betriebVon, gleich, kiAnmelden, type Nutzer, neuerNutzer, URL_, wahr } from "./hilfe.ts";
+
+const NACHBAU = "http://127.0.0.1:9099";
+const stand = async () => await (await fetch(`${NACHBAU}/stand`)).json();
+const stellen = async (d: unknown) => { await (await fetch(`${NACHBAU}/stellen`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(d) })).text(); };
+// deno-lint-ignore no-explicit-any
+async function api(n: Nutzer | string | null, weg: string, e: unknown = {}): Promise<{ status: number; d: any }> {
+  const token = typeof n === "string" ? n : n?.token;
+  const r = await fetch(`${APP}/api/${weg}`, { method: "POST", headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(e) });
+  return { status: r.status, d: await r.json() };
+}
+async function mcp(token: string) {
+  const c = new Client({ name: "test", version: "1" });
+  await c.connect(new StreamableHTTPClientTransport(new URL(`${APP}/mcp`), { requestInit: { headers: { authorization: `Bearer ${token}` } } }));
+  const ruf = async (name: string, args: Record<string, unknown> = {}) => {
+    const r = await c.callTool({ name, arguments: args }) as { content: { text: string }[]; isError?: boolean };
+    return { text: r.content[0].text, fehler: !!r.isError };
+  };
+  return { c, ruf };
+}
+async function verbinden(n: Nutzer, betrieb: string, code: string, anbieter = "meta", schreiben = false) {
+  const { status, d } = await api(n, "verbinden", { betrieb, anbieter, schreiben });
+  gleich(status, 200, "verbinden: " + JSON.stringify(d));
+  const u = new URL(d.url);
+  return { u, fertig: await api(n, "verbinden/abschliessen", { anbieter, code, zustand: u.searchParams.get("state") }) };
+}
+async function abo(betrieb: string, status = "active") {
+  await stellen({ abo: { status, betrieb_id: betrieb } });
+  const roh = JSON.stringify({ type: "checkout.session.completed", data: { object: { subscription: "sub_" + betrieb } } });
+  const t = Math.floor(Date.now() / 1000), sig = createHmac("sha256", "whsec_test").update(`${t}.${roh}`).digest("hex");
+  const r = await fetch(`${APP}/api/stripe`, { method: "POST", headers: { "stripe-signature": `t=${t},v1=${sig}` }, body: roh });
+  gleich(r.status, 200, "Stripe-Ereignis"); await r.text();
+}
+
+const [anna, ben] = await Promise.all([neuerNutzer("anna"), neuerNutzer("ben")]);
+const [A, B] = await Promise.all([betriebVon(anna), betriebVon(ben)]);
+let ki: { token: string }, m: Awaited<ReturnType<typeof mcp>>, konto = "", bild = "";
+const inTagen = (n: number) => new Date(Date.now() + n * 86400e3).toISOString().slice(0, 10);
+
+Deno.test("Ohne Anmeldung: 401 mit Wegweiser, wie Claude ihn braucht", async () => {
+  const r = await fetch(`${APP}/mcp`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+  await r.text();
+  gleich(r.status, 401, "Status");
+  const weg = /resource_metadata="([^"]+)"/.exec(r.headers.get("www-authenticate") ?? "")?.[1];
+  gleich(weg, `${APP}/.well-known/oauth-protected-resource/mcp`, "Wegweiser");
+  const a = await (await fetch(weg!)).json();
+  gleich(a.resource, `${APP}/mcp`, "resource"); gleich(a.authorization_servers, [`${URL_}/auth/v1`], "Anmeldeserver");
+  gleich((await api(null, "stand")).status, 401, "App ohne Anmeldung");
+  gleich((await api("eyJhbGciOiJub25lIn0.eyJzdWIiOiJ4In0.x", "stand")).status, 401, "gefälschtes Token");
+});
+
+Deno.test("Meta verbinden: nur lesen, Zustand geschützt, Token verschlüsselt", async () => {
+  const start = await api(anna, "verbinden", { betrieb: A, anbieter: "meta" });
+  const u = new URL(start.d.url), zustand = u.searchParams.get("state");
+  gleich([u.searchParams.get("config_id"), u.searchParams.get("redirect_uri")], ["cfg-lesen", `${APP}/verbunden/meta`], "Anmeldeseite");
+  gleich((await api(ben, "verbinden/abschliessen", { anbieter: "meta", code: "code-lesen-1", zustand })).status, 400, "Ben kann Annas Anmeldung nicht abschließen");
+  gleich((await api(anna, "verbinden", { betrieb: B, anbieter: "meta" })).status, 403, "fremder Betrieb");
+  gleich((await api(anna, "verbinden", { betrieb: A, anbieter: "meta", schreiben: true })).status, 402, "Schreiben braucht Abo");
+  gleich((await api(anna, "verbinden/abschliessen", { anbieter: "meta", code: "code-lesen-4711", zustand })).status, 200, "abschließen");
+  gleich((await api(anna, "verbinden/abschliessen", { anbieter: "meta", code: "code-lesen-4711", zustand })).status, 400, "nur einmal gültig");
+  const { data: k } = await anna.db.from("werbekonten").select("*").order("name");
+  gleich(k!.map((x) => [x.name, x.aktiv]), [["Pfotenglück", false], ["Zweitkonto", false]], "Konten");
+  konto = k![0].id;
+  const { data: z } = await admin.from("zugangsdaten").select("geheim, verbindung_id").eq("verbindung_id", k![0].verbindung_id).single();
+  wahr(z!.geheim.startsWith("v1.") && !z!.geheim.includes("lang"), "Token ist verschlüsselt");
+  await anna.db.from("werbekonten").update({ aktiv: true }).eq("id", konto);
+});
+
+Deno.test("KI verbinden und kostenlos lesen", async () => {
+  ki = await kiAnmelden(anna); m = await mcp(ki.token);
+  const { tools } = await m.c.listTools();
+  gleich(tools.filter((t) => t.annotations?.readOnlyHint).map((t) => t.name), ["ueberblick", "anleitung", "bericht", "kampagnen", "bilder", "freigaben"], "Lesewerkzeuge");
+  gleich(tools.filter((t) => !t.annotations?.readOnlyHint).map((t) => t.name), ["meta_anzeige_vorschlagen", "google_anzeige_vorschlagen", "aenderung_vorschlagen"], "Schreibwerkzeuge");
+  wahr(tools.every((t) => t.annotations?.title && t.description), "Titel und Beschreibung");
+  wahr(m.c.getInstructions()?.includes("Rede einfach"), "Grundregeln kommen an");
+  gleich((await m.c.listPrompts()).prompts.length, 2, "Vorlagen");
+  const u = await m.ruf("ueberblick");
+  wahr(u.text.includes("Pfotenglück") && u.text.includes("Kostenlos") && !u.text.includes("Zweitkonto"), u.text);
+  const b = await m.ruf("bericht");
+  wahr(b.text.includes("70 € ausgegeben") && b.text.includes("5 Anfragen (14 € je Anfrage)") && b.text.includes("3 Anfragen (20 € je Anfrage)"), b.text);
+  wahr((await m.ruf("kampagnen")).text.includes("Sommerfest [702]: läuft, 5 € am Tag"), "Kampagnen");
+  wahr((await m.ruf("anleitung", { thema: "wochencheck" })).text.includes("Wochencheck"), "Anleitung");
+  const v = await m.ruf("aenderung_vorschlagen", { kampagne: "702", aenderung: "pausieren" });
+  wahr(v.fehler && v.text.includes("gehört zum Abo") && v.text.includes("/preise"), v.text);
+});
+
+Deno.test("Die KI kommt nicht an die App-Schnittstelle, die App nicht als KI durch", async () => {
+  for (const w of ["stand", "freigabe", "verbinden", "trennen", "betrieb/loeschen", "abo/bezahlen"]) gleich((await api(ki.token, w, { id: konto, ja: true, betrieb: A })).status, 403, w);
+  const r = await fetch(`${APP}/mcp`, { method: "POST", headers: { authorization: `Bearer ${anna.token}`, "content-type": "application/json" }, body: "{}" });
+  gleich(r.status, 401, "App-Token am MCP-Server"); await r.text();
+});
+
+Deno.test("Abo: bezahlen, freischalten, Schreibrechte holen", async () => {
+  gleich((await api(anna, "abo/bezahlen", { betrieb: A })).d.url, `https://checkout.stripe.test/${A}`, "Bezahlseite");
+  const falsch = await fetch(`${APP}/api/stripe`, { method: "POST", headers: { "stripe-signature": `t=${Math.floor(Date.now() / 1000)},v1=00` }, body: "{}" });
+  gleich(falsch.status, 400, "gefälschtes Stripe-Ereignis"); await falsch.text();
+  await abo(A);
+  gleich((await anna.db.from("abos").select("status")).data, [{ status: "active" }], "Abo läuft");
+  const v = await m.ruf("aenderung_vorschlagen", { kampagne: "702", aenderung: "pausieren" });
+  wahr(v.fehler && v.text.includes("nur lesen"), v.text);
+  const { u, fertig } = await verbinden(anna, A, "code-schreiben-4711", "meta", true);
+  gleich([u.searchParams.get("config_id"), fertig.status], ["cfg-schreiben", 200], "Schreibrechte");
+  gleich((await anna.db.from("verbindungen").select("schreiben")).data, [{ schreiben: true }], "eine Verbindung, jetzt mit Schreibrechten");
+  gleich((await anna.db.from("werbekonten").select("aktiv").eq("id", konto).single()).data!.aktiv, true, "Auswahl bleibt erhalten");
+  gleich((await anna.db.from("seiten").select("name")).data, [{ name: "Hundeschule Pfotenglück" }], "nur Seiten mit Werberecht");
+});
+
+const entwurf = () => ({ titel: "Welpenkurs Februar", ziel_url: "https://www.beispiel.de/kurs", tagesbudget_euro: 10, ende: inTagen(14), sonderthema: false, ort: "Hamburg", umkreis_km: 20, auftraggeber: "Pfotenglück", anzeigen: [{ bild, text: "Sechs Samstage in kleiner Gruppe.", ueberschrift: "Welpenkurs in Harburg" }] });
+
+Deno.test("Anzeige vorschlagen: nichts passiert, bis ein Mensch freigibt", async () => {
+  const datei = new Uint8Array(2000).fill(7), pfad = `${A}/kurs.jpg`;
+  gleich((await anna.db.storage.from("bilder").upload(pfad, new Blob([datei], { type: "image/jpeg" }))).error, null, "hochladen");
+  bild = (await anna.db.from("bilder").insert({ betrieb_id: A, pfad, name: "Welpen", breite: 1080, hoehe: 1350 }).select("id").single()).data!.id;
+  const vorher = (await stand()).meta.length;
+  for (const [aendern, wort] of [[{ sonderthema: true }, "Stellenanzeigen"], [{ ziel_url: "http://x.de" }, "https://"], [{ ende: "2020-01-01" }, "Zukunft"], [{ tagesbudget_euro: 16 }, "Tageslimit"], [{ ort: "Hamburg", anzeigen: [{ ...entwurf().anzeigen[0], bild: crypto.randomUUID() }] }, "gibt es nicht"]] as const) {
+    const r = await m.ruf("meta_anzeige_vorschlagen", { ...entwurf(), ...aendern });
+    wahr(r.fehler && r.text.includes(wort), `${wort}: ${r.text}`);
+  }
+  const r = await m.ruf("meta_anzeige_vorschlagen", entwurf());
+  wahr(!r.fehler && r.text.includes("noch nichts gestartet") && r.text.includes("zusammen etwa 150 €"), r.text);
+  gleich((await stand()).meta.length, vorher, "im Werbekonto ist nichts passiert");
+  const id = r.text.match(/freigabe\/([0-9a-f-]{36})/)![1];
+  gleich((await api(ben, "freigabe", { id, ja: true })).status, 404, "Ben kann nicht freigeben");
+  // zehnmal gleichzeitig geklickt: genau eine Kampagne
+  const klicks = await Promise.all(Array.from({ length: 10 }, () => api(anna, "freigabe", { id, ja: true })));
+  gleich(klicks.filter((k) => k.d.status === "erledigt").length, 1, "nur ein Klick zählt: " + JSON.stringify(klicks[0].d));
+  const s = await stand(), neu = s.meta.filter((c: { name: string }) => c.name === "Welpenkurs Februar");
+  gleich([neu.length, neu[0].status, neu[0].ads, neu[0].adsets[0].daily_budget], [1, "ACTIVE", 1, "1000"], "Kampagne läuft");
+  const gruppe = s.aufrufe.findLast((a: { pfad: string }) => a.pfad.endsWith("/adsets")).f, t = JSON.parse(gruppe.targeting);
+  gleich([t.geo_locations.cities[0].key, t.geo_locations.cities[0].radius], ["2418779", 20], "Hamburg in Deutschland");
+  wahr(/T23:59:59\+0[12]00$/.test(gruppe.end_time), gruppe.end_time);
+  wahr((await m.ruf("freigaben")).text.includes("freigegeben und ausgeführt"), "KI sieht das Ergebnis");
+  wahr(!JSON.stringify((await anna.db.from("freigaben").select("*")).data).includes("SEITEN-TOKEN"), "kein Token in den Daten");
+});
+
+Deno.test("Tageslimit zählt laufende Kampagnen mit, auch bei der Freigabe", async () => {
+  // es laufen 5 + 10 = 15 €, Limit 20 €
+  wahr((await m.ruf("aenderung_vorschlagen", { kampagne: "701", aenderung: "starten" })).text.includes("Tageslimit"), "8 € wären zu viel");
+  const r = await m.ruf("aenderung_vorschlagen", { kampagne: "702", aenderung: "budget", tagesbudget_euro: 9 });
+  wahr(r.text.includes("von 5 € auf 9 €"), r.text);
+  await anna.db.from("betriebe").update({ tageslimit_cent: 1600 }).eq("id", A);
+  const f = await api(anna, "freigabe", { id: r.text.match(/freigabe\/([0-9a-f-]{36})/)![1], ja: true });
+  gleich([f.d.status, f.d.meldung.includes("Tageslimit")], ["fehler", true], "Limit gilt bei der Freigabe erneut");
+  await anna.db.from("betriebe").update({ tageslimit_cent: 5000 }).eq("id", A);
+});
+
+Deno.test("Budget, Pause, Ablehnen", async () => {
+  const id = async (a: Record<string, unknown>) => (await m.ruf("aenderung_vorschlagen", a)).text.match(/freigabe\/([0-9a-f-]{36})/)![1];
+  gleich((await api(anna, "freigabe", { id: await id({ kampagne: "702", aenderung: "budget", tagesbudget_euro: 9 }), ja: true })).d.status, "erledigt", "Budget");
+  gleich((await api(anna, "freigabe", { id: await id({ kampagne: "702", aenderung: "pausieren" }), ja: true })).d.status, "erledigt", "Pause");
+  const k = (await stand()).meta.find((c: { id: string }) => c.id === "702");
+  gleich([k.status, k.adsets[0].daily_budget], ["PAUSED", "900"], "Stand bei Meta");
+  gleich((await api(anna, "freigabe", { id: await id({ kampagne: "701", aenderung: "starten" }), ja: false })).d.status, "abgelehnt", "Ablehnen");
+  gleich((await stand()).meta.find((c: { id: string }) => c.id === "701").status, "PAUSED", "abgelehnt heißt: nichts passiert");
+});
+
+Deno.test("Drei Freigaben gleichzeitig sprengen das Tageslimit nicht", async () => {
+  // Bisher läuft nur der Welpenkurs mit 10 €. Platz ist noch für genau eine weitere Anzeige.
+  await anna.db.from("betriebe").update({ tageslimit_cent: 2500 }).eq("id", A);
+  const ids = [];
+  for (const n of [1, 2, 3]) ids.push((await m.ruf("meta_anzeige_vorschlagen", { ...entwurf(), titel: `Parallel ${n}` })).text.match(/freigabe\/([0-9a-f-]{36})/)![1]);
+  const r = await Promise.all(ids.map((id) => api(anna, "freigabe", { id, ja: true })));
+  gleich(r.filter((x) => x.d.status === "erledigt").length, 1, JSON.stringify(r));
+  // Die anderen gehen auch danach nicht, weil das Limit erreicht ist
+  for (const id of ids) { const x = await api(anna, "freigabe", { id, ja: true }); wahr(x.d.status !== "erledigt", JSON.stringify(x.d)); }
+  gleich((await stand()).meta.filter((c: { name: string; status: string }) => c.name.startsWith("Parallel") && c.status === "ACTIVE").length, 1, "eine läuft");
+  await anna.db.from("betriebe").update({ tageslimit_cent: 5000 }).eq("id", A);
+});
+
+Deno.test("Im Zweifel nein: Kampagnen mit Problemen und ohne Tagesbudget zählen mit", async () => {
+  const vorschlag = async () => await m.ruf("meta_anzeige_vorschlagen", { ...entwurf(), titel: "Zweifel" });
+  const gruppe = (x: Record<string, unknown>) => ({ id: "g", effective_status: "ACTIVE", ...x });
+  await stellen({ zusatz: [{ id: "900", name: "Teuer", status: "WITH_ISSUES", adsets: [gruppe({ daily_budget: "50000" })] }] });
+  wahr((await vorschlag()).text.includes("Tageslimit"), "Kampagne mit Problem zählt");
+  await stellen({ zusatz: [{ id: "900", name: "Gesamtbudget", status: "ACTIVE", adsets: [gruppe({ lifetime_budget: "100000", start_time: "2026-12-01T00:00:00+0100", end_time: "2099-12-11T00:00:00+0100" })] }] });
+  wahr(!(await vorschlag()).fehler, "langes Gesamtbudget wird auf Tage umgelegt");
+  await stellen({ zusatz: [{ id: "900", name: "Rätsel", status: "ACTIVE", adsets: [gruppe({})] }] });
+  const r = await vorschlag(); wahr(r.fehler && r.text.includes("„Rätsel“ ohne Tagesbudget"), r.text);
+  await stellen({ zusatz: [] });
+  // Budget nach dem Vorschlag beim Anbieter geändert: Freigegeben wird nur, was der Mensch gesehen hat
+  const id = (await m.ruf("aenderung_vorschlagen", { kampagne: "701", aenderung: "starten" })).text.match(/freigabe\/([0-9a-f-]{36})/)![1];
+  await stellen({ budget701: "4000" });
+  const f = await api(anna, "freigabe", { id, ja: true });
+  gleich([f.d.status, f.d.meldung.includes("seit dem Vorschlag geändert")], ["fehler", true], "geändertes Budget");
+  await stellen({ budget701: "800" });
+});
+
+Deno.test("Geht beim Anlegen etwas schief, bleibt nichts zurück", async () => {
+  const vorher = (await stand()).meta.length;
+  await stellen({ fehlerBei: "/ads" });
+  const r = await m.ruf("meta_anzeige_vorschlagen", { ...entwurf(), titel: "Kaputt" });
+  const f = await api(anna, "freigabe", { id: r.text.match(/freigabe\/([0-9a-f-]{36})/)![1], ja: true });
+  await stellen({ fehlerBei: "" });
+  gleich([f.d.status, f.d.meldung], ["fehler", "Meta meldet: Bild zu klein. Nimm ein größeres Bild."], "verständliche Meldung");
+  gleich((await stand()).meta.length, vorher, "aufgeräumt");
+});
+
+Deno.test("Google: verbinden, Unterkonto, lesen, Suchanzeige", async () => {
+  const { fertig } = await verbinden(anna, A, "gcode", "google");
+  gleich(fertig.status, 200, JSON.stringify(fertig.d));
+  const { data } = await anna.db.from("werbekonten").select("id, name, verwaltung_id").eq("anbieter", "google").order("name");
+  gleich(data!.map((k) => [k.name, k.verwaltung_id]), [["Malerbetrieb", null], ["Unterkonto", "333"]], "Konten");
+  const g = data![0].id; await anna.db.from("werbekonten").update({ aktiv: true }).eq("id", g);
+  wahr((await m.ruf("bericht")).text.startsWith("Welches Konto?"), "bei zwei Konten nachfragen");
+  const b = await m.ruf("bericht", { konto: g });
+  wahr(b.text.includes("35 € ausgegeben") && b.text.includes("4 Anfragen"), b.text);
+  wahr((await stand()).googleRefresh > 0, "abgelaufener Zugang wurde erneuert");
+  const v = await m.ruf("google_anzeige_vorschlagen", { titel: "Notdienst Januar", ziel_url: "https://www.beispiel.de", tagesbudget_euro: 12, ende: inTagen(10), sonderthema: false, ort: "Köln", umkreis_km: 25, ueberschriften: ["Maler in Köln", "Festpreis vorab", "Termin anfragen"], beschreibungen: ["Innen und außen.", "Angebot anfragen."], suchbegriffe: ["Maler Köln"] });
+  const id = v.text.match(/freigabe\/([0-9a-f-]{36})/)?.[1]; wahr(id, v.text);
+  gleich((await api(anna, "freigabe", { id, ja: true })).d.status, "erledigt", "Freigabe");
+  gleich((await stand()).google.find((k: { id: string }) => k.id === "555").status, "ENABLED", "läuft");
+});
+
+Deno.test("Abo endet: Lesen bleibt, Schreiben nicht", async () => {
+  const r = await m.ruf("aenderung_vorschlagen", { konto, kampagne: "701", aenderung: "starten" });
+  await abo(A, "canceled");
+  gleich((await api(anna, "freigabe", { id: r.text.match(/freigabe\/([0-9a-f-]{36})/)![1], ja: true })).status, 402, "alte Vorschläge gehen nicht mehr durch");
+  wahr((await m.ruf("aenderung_vorschlagen", { konto, kampagne: "701", aenderung: "starten" })).text.includes("gehört zum Abo"), "kein neuer Vorschlag");
+  wahr(!(await m.ruf("bericht", { konto })).fehler, "Lesen geht weiter");
+});
+
+Deno.test("Abgelaufener Zugang wird erkannt", async () => {
+  const eva = await neuerNutzer("eva"), E = await betriebVon(eva);
+  await verbinden(eva, E, "code-lesen-77-eins");
+  gleich((await eva.db.from("werbekonten").select("name, aktiv")).data, [{ name: "Pfotenglück", aktiv: true }], "ein Konto ist gleich ausgewählt");
+  await verbinden(eva, E, "code-lesen-77-eins-tot").catch(() => null);
+  gleich((await eva.db.from("verbindungen").select("status")).data![0].status, "aktiv", "fehlgeschlagener Versuch zerstört nichts");
+  // Ein einziges verändertes Zeichen in der Mitte genügt, dann öffnet sich der Eintrag nicht mehr
+  const vid = (await eva.db.from("verbindungen").select("id")).data![0].id, geheim: string = (await admin.from("zugangsdaten").select("geheim").eq("verbindung_id", vid).single()).data!.geheim, mitte = geheim.length >> 1;
+  await admin.from("zugangsdaten").update({ geheim: geheim.slice(0, mitte) + (geheim[mitte] === "A" ? "B" : "A") + geheim.slice(mitte + 1) }).eq("verbindung_id", vid);
+  const r = await (await mcp((await kiAnmelden(eva)).token)).ruf("bericht");
+  wahr(r.fehler && !r.text.includes("ausgegeben"), "manipulierter Eintrag lässt sich nicht öffnen: " + r.text);
+});
+
+Deno.test("Meta-Löschanfrage: nur mit echter Unterschrift, löscht Zugangsdaten", async () => {
+  const dora = await neuerNutzer("dora"), D = await betriebVon(dora);
+  await verbinden(dora, D, "code-lesen-555");
+  const inhalt = Buffer.from(JSON.stringify({ algorithm: "HMAC-SHA256", user_id: "555" })).toString("base64url");
+  const senden = (sig: string) => fetch(`${APP}/api/meta/daten-loeschen`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ signed_request: `${sig}.${inhalt}` }) });
+  const f = await senden("falsch"); gleich(f.status, 400, "falsche Unterschrift"); await f.text();
+  const r = await (await senden(createHmac("sha256", "meta-app-geheimnis").update(inhalt).digest("base64url"))).json();
+  gleich(r.url, `${APP}/loeschung/${r.confirmation_code}`, "Statusseite");
+  gleich((await dora.db.from("verbindungen").select("id")).data, [], "Verbindung weg");
+  gleich((await api(null, "loeschung", { code: r.confirmation_code })).status, 200, "Code gilt");
+});
+
+Deno.test("Einladen, trennen, alles löschen", async () => {
+  gleich((await api(anna, "einladen", { betrieb: A, email: "Team@Beispiel.test" })).status, 200, "einladen");
+  gleich((await api(anna, "einladen", { betrieb: A, email: "team@beispiel.test" })).status, 400, "nicht doppelt");
+  gleich((await api(ben, "einladen", { betrieb: A, email: "x@beispiel.test" })).status, 403, "fremder Betrieb");
+  // Entfernte Mitglieder nehmen ihren Zugang mit, auch bei Meta
+  await api(anna, "einladen", { betrieb: A, email: ben.email });
+  await ben.db.rpc("einladung_beantworten", { einladung: (await ben.db.rpc("meine_einladungen")).data[0].id, ja: true });
+  await verbinden(ben, A, "code-lesen-88");
+  gleich((await api(ben, "team/entfernen", { betrieb: A, user: anna.id })).status, 403, "Mitglied entfernt niemanden");
+  gleich((await api(anna, "team/entfernen", { betrieb: A, user: anna.id })).status, 400, "Inhaber bleibt");
+  const abgemeldet = (await stand()).widerrufen.length;
+  gleich((await api(anna, "team/entfernen", { betrieb: A, user: ben.id })).status, 200, "Ben entfernen");
+  gleich((await stand()).widerrufen.length, abgemeldet + 1, "bei Meta abgemeldet");
+  gleich((await admin.from("verbindungen").select("id").eq("betrieb_id", A).eq("verbunden_von", ben.id)).data, [], "Bens Verbindung ist weg");
+  wahr((await stand()).mails.some((x: { to: string[] }) => x.to[0] === "team@beispiel.test"), "Mail ist raus");
+  gleich((await api(ben, "betrieb/loeschen", { betrieb: A, sicher: "löschen" })).status, 403, "Ben löscht nichts");
+  gleich((await api(anna, "betrieb/loeschen", { betrieb: A })).status, 400, "erst bestätigen");
+  gleich((await api(anna, "betrieb/loeschen", { betrieb: A, sicher: "löschen" })).d, { abgemeldet: true }, "gelöscht");
+  for (const t of ["betriebe"]) gleich((await admin.from(t).select("id").eq("id", A)).data, [], t);
+  for (const t of ["mitglieder", "verbindungen", "werbekonten", "freigaben", "protokoll", "bilder", "abos"]) gleich((await admin.from(t).select("*").eq("betrieb_id", A)).data, [], t);
+  const s = await stand(); wahr(s.widerrufen.includes("meta") && s.widerrufen.includes("google"), "bei Meta und Google abgemeldet");
+  const r = await fetch(`${APP}/mcp`, { method: "POST", headers: { authorization: `Bearer ${ki.token}`, "content-type": "application/json" }, body: "{}" });
+  gleich(r.status, 401, "KI-Zugang ist sofort tot"); await r.text();
+});
+
+Deno.test("Adressen: Seiten der App, keine Weiterleitung auf fremde Seiten", async () => {
+  const hin = async (pfad: string) => {
+    const c = await Deno.connect({ hostname: "127.0.0.1", port: 8095 });
+    await c.write(new TextEncoder().encode(`GET ${pfad} HTTP/1.1\r\nHost: app.funnel.de\r\nConnection: close\r\n\r\n`));
+    const t = await new Response(c.readable).text();
+    return [Number(t.split(" ")[1]), /^location: (.*)$/im.exec(t)?.[1].trim() ?? ""] as const;
+  };
+  for (const p of ["//fremd.example/", "/%5Cfremd.example/", "/\\fremd.example/", "//fremd.example/x.html", "/%2Ffremd.example/", "/%09/fremd.example/", "/dateien"]) gleich((await hin(p))[1], "", "leitet nicht weiter: " + p);
+  for (const p of ["/", "/bilder", "/einstellungen", "/dateien/app.js", "/config.json", "/robots.txt"]) gleich((await hin(p))[0], 200, p);
+  for (const p of ["/dateien/gibt-es-nicht.js", "/dateien/bilder/nichts.svg"]) gleich((await hin(p))[0], 404, p);
+});

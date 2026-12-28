@@ -1,0 +1,12 @@
+{
+  "name": "funnel-app",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "tsc --noEmit",
+    "build": "rm -rf dist && cp -r web/statisch dist && esbuild web/src/app.ts --bundle --splitting --format=esm --target=es2022 --minify --outdir=dist/dateien",
+    "dev": "npm run build && esbuild web/src/app.ts --bundle --splitting --format=esm --outdir=dist/dateien --servedir=dist --serve-fallback=dist/index.html --watch"
+  },
+  "dependencies": { "@supabase/supabase-js": "2.121.0" },
+  "devDependencies": { "esbuild": "0.28.2", "typescript": "7.1.2" }
+}

@@ -1,0 +1,72 @@
+// Abo über Stripe, ohne eigene Zahlungsdaten: Bezahlen, Rechnungen, Kündigen passieren auf den Seiten von Stripe.
+import { Hinweis } from "./antwort.ts";
+import { lesen, type Person, protokoll, server } from "./db.ts";
+import { gleich, hmacHex } from "./krypto.ts";
+import { APP_URL, eingerichtet, env } from "./umgebung.ts";
+
+// deno-lint-ignore no-explicit-any
+async function stripe(methode: "GET" | "POST" | "DELETE", pfad: string, felder?: Record<string, string>, einmalig?: string): Promise<any> {
+  const r = await fetch(`${env("STRIPE_API", "https://api.stripe.com")}/v1/${pfad}`, {
+    method: methode, signal: AbortSignal.timeout(20_000),
+    headers: { authorization: `Bearer ${env("STRIPE_SCHLUESSEL")}`, "content-type": "application/x-www-form-urlencoded", ...(einmalig ? { "idempotency-key": einmalig } : {}) },
+    body: felder ? new URLSearchParams(felder) : undefined,
+  });
+  const d = await r.json();
+  if (!r.ok) throw new Error(`Stripe ${r.status}: ${d.error?.code ?? d.error?.type}`);
+  return d;
+}
+
+export async function bezahlen(p: Person, betrieb: string): Promise<string> {
+  if (!eingerichtet.stripe()) throw new Hinweis("Das Abo startet bald. Bis dahin kannst du alle Berichte kostenlos lesen.", 503);
+  const abo = await lesen<{ status: string; stripe_kunde: string | null } | null>(server.from("abos").select("status, stripe_kunde").eq("betrieb_id", betrieb).maybeSingle());
+  if (abo && ["active", "trialing", "past_due"].includes(abo.status)) throw new Hinweis("Für diesen Betrieb läuft schon ein Abo.");
+  const s = await stripe("POST", "checkout/sessions", {
+    mode: "subscription", locale: "de", client_reference_id: betrieb,
+    "line_items[0][price]": env("STRIPE_PREIS"), "line_items[0][quantity]": "1",
+    ...(abo?.stripe_kunde ? { customer: abo.stripe_kunde, "customer_update[address]": "auto", "customer_update[name]": "auto" } : { customer_email: p.email }),
+    "subscription_data[metadata][betrieb_id]": betrieb,
+    billing_address_collection: "required", "tax_id_collection[enabled]": "true", "automatic_tax[enabled]": "true",
+    success_url: `${APP_URL}/preise?bezahlt=1`, cancel_url: `${APP_URL}/preise`,
+  });
+  return s.url;
+}
+
+export async function verwalten(betrieb: string): Promise<string> {
+  const abo = await lesen<{ stripe_kunde: string | null } | null>(server.from("abos").select("stripe_kunde").eq("betrieb_id", betrieb).maybeSingle());
+  if (!abo?.stripe_kunde) throw new Hinweis("Für diesen Betrieb gibt es noch kein Abo.");
+  return (await stripe("POST", "billing_portal/sessions", { customer: abo.stripe_kunde, locale: "de", return_url: `${APP_URL}/preise` })).url;
+}
+
+export async function sofortBeenden(betrieb: string) {
+  const abo = await lesen<{ stripe_abo: string | null; status: string } | null>(server.from("abos").select("stripe_abo, status").eq("betrieb_id", betrieb).maybeSingle());
+  if (abo?.stripe_abo && !["canceled", "incomplete_expired"].includes(abo.status)) await stripe("DELETE", `subscriptions/${abo.stripe_abo}`);
+}
+
+/** Prüft die Unterschrift von Stripe (höchstens 5 Minuten alt) */
+export async function echt(roh: string, kopf: string | null): Promise<boolean> {
+  const teile = (kopf ?? "").split(",").map((t) => t.split("="));
+  const t = teile.find(([k]) => k === "t")?.[1];
+  if (!t || Math.abs(Date.now() / 1000 - Number(t)) > 300) return false;
+  const soll = await hmacHex(env("STRIPE_WEBHOOK_GEHEIMNIS"), `${t}.${roh}`);
+  return teile.some(([k, v]) => k === "v1" && gleich(v ?? "", soll));
+}
+
+export async function ereignis(e: { type: string; data: { object: Record<string, unknown> } }) {
+  const o = e.data.object;
+  const abo = e.type === "checkout.session.completed" ? o.subscription as string | null : e.type.startsWith("customer.subscription.") ? o.id as string : null;
+  if (!abo) return;
+  // Den aktuellen Stand immer bei Stripe holen: Ereignisse können doppelt oder verdreht ankommen.
+  const s = await stripe("GET", `subscriptions/${encodeURIComponent(abo)}`);
+  const betrieb = s.metadata?.betrieb_id;
+  if (!betrieb || !(await lesen<unknown[]>(server.from("betriebe").select("id").eq("id", betrieb))).length) return;
+  const vorher = await lesen<{ status: string; stripe_abo: string | null; rueckstand_seit: string | null } | null>(server.from("abos").select("status, stripe_abo, rueckstand_seit").eq("betrieb_id", betrieb).maybeSingle());
+  // Ein altes, beendetes Abo darf ein neues nicht überschreiben
+  if (vorher?.stripe_abo && vorher.stripe_abo !== s.id && ["active", "trialing", "past_due"].includes(vorher.status) && !["active", "trialing"].includes(s.status)) return;
+  const bis = s.items?.data?.[0]?.current_period_end ?? s.current_period_end;
+  await lesen(server.from("abos").upsert({
+    betrieb_id: betrieb, status: s.status, stripe_kunde: s.customer, stripe_abo: s.id, geaendert_am: new Date().toISOString(),
+    rueckstand_seit: s.status === "past_due" ? vorher?.rueckstand_seit ?? new Date().toISOString() : null,
+    bezahlt_bis: bis ? new Date(bis * 1000).toISOString() : null, endet_am: s.cancel_at ? new Date(s.cancel_at * 1000).toISOString() : null,
+  }));
+  if (vorher?.status !== s.status) await protokoll({ betrieb_id: betrieb, quelle: "system", aktion: "abo", text: s.status === "active" ? "Abo läuft, Schreiben ist freigeschaltet" : s.status === "canceled" ? "Abo beendet, Lesen bleibt kostenlos" : `Abo: ${s.status}` });
+}

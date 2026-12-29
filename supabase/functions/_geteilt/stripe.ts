@@ -35,6 +35,9 @@ export async function bezahlen(p: Person, betrieb: string): Promise<string> {
     // Der Name steht auch auf der Rechnung. Wer mehrere Workspaces hat, erkennt so, wofür sie ist.
     "subscription_data[metadata][betrieb_id]": betrieb, "subscription_data[description]": `Workspace „${name}“`,
     billing_address_collection: "required", "tax_id_collection[enabled]": "true", "automatic_tax[enabled]": "true",
+    // Nur für Firmen, deshalb Nettopreise. Die USt-IdNr. bleibt freiwillig, viele Selbstständige haben keine.
+    "name_collection[business][enabled]": "true", "name_collection[business][optional]": "false",
+    "custom_text[submit][message]": "Mit dem Kauf bestätigst du, dass du als Unternehmen oder Selbstständiger handelst.",
     success_url: `${APP_URL}/preise?bezahlt=1&w=${betrieb}`, cancel_url: `${APP_URL}/preise?w=${betrieb}`,
   });
   return s.url;

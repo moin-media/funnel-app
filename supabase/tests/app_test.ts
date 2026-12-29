@@ -346,6 +346,32 @@ Deno.test("Einladen, trennen, alles löschen", async () => {
   gleich(r.status, 401, "KI-Zugang ist sofort tot"); await r.text();
 });
 
+Deno.test("Abmelden in der App lässt die KI verbunden", async () => {
+  const uli = await neuesUnternehmen("uli"), kiUli = await kiAnmelden(uli), x = await mcp(kiUli.token);
+  gleich((await uli.db.auth.signOut({ scope: "local" })).error, null, "abmelden"); // so macht es web/src/daten.ts
+  gleich((await api(uli, "stand")).status, 401, "die App ist abgemeldet");
+  wahr(!(await x.ruf("ueberblick")).fehler, "die KI liest weiter");
+});
+
+Deno.test("Einladung: abgelaufen geht neu, schon im Team nicht", async () => {
+  const ida = await neuesUnternehmen("ida"), I = await betriebVon(ida), an = `gast-${crypto.randomUUID().slice(0, 8)}@beispiel.test`;
+  gleich((await api(ida, "einladen", { betrieb: I, email: ida.email })).status, 400, "nicht sich selbst");
+  gleich((await api(ida, "einladen", { betrieb: I, email: an })).status, 200, "einladen");
+  await admin.from("einladungen").update({ laeuft_ab: "2020-01-01" }).eq("betrieb_id", I);
+  gleich((await api(ida, "einladen", { betrieb: I, email: an })).status, 200, "nach Ablauf noch einmal");
+  const { data } = await admin.from("einladungen").select("laeuft_ab").eq("betrieb_id", I);
+  wahr(data!.length === 1 && Date.parse(data![0].laeuft_ab) > Date.now(), "eine, wieder gültig");
+});
+
+Deno.test("Workspace löschen schließt offene Bezahlseiten", async () => {
+  const ole = await neuesUnternehmen("ole"), O = await betriebVon(ole);
+  await stellen({ offeneBezahlseiten: [{ id: "cs_ole", client_reference_id: O }, { id: "cs_andere", client_reference_id: B }] });
+  gleich((await api(ole, "betrieb/loeschen", { betrieb: O, sicher: "löschen" })).status, 200, "löschen");
+  const zu = (await stand()).aufrufe.map((a: { pfad: string }) => a.pfad).filter((p: string) => /cs_(ole|andere)/.test(p));
+  gleich(zu, ["v1/checkout/sessions/cs_ole/expire"], "nur die eigene");
+  await stellen({ offeneBezahlseiten: [] });
+});
+
 Deno.test("Adressen: Seiten der App, keine Weiterleitung auf fremde Seiten", async () => {
   const hin = async (pfad: string) => {
     const c = await Deno.connect({ hostname: "127.0.0.1", port: 8095 });

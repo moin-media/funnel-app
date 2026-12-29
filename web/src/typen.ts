@@ -12,7 +12,7 @@ export interface Konto { id: string; verbindung_id: string; anbieter: Anbieter; 
 export interface Bild { id: string; name: string; breite: number; hoehe: number; pfad: string }
 export interface Protokoll { erstellt_am: string; quelle: "ki" | "app" | "system"; user_id?: string | null; ki_name?: string | null; text: string; ok: boolean }
 export interface Ki { id: string; name: string; seit?: string }
-export interface Abo { laeuft: boolean; bis?: string | null; endet?: string | null; kunde: boolean }
+export interface Abo { laeuft: boolean; bis?: string | null; endet?: string | null; kunde: boolean; /** Eine Abbuchung ist fehlgeschlagen, Stripe versucht es weiter */ rueckstand: boolean }
 
 /** Inhalt eines Vorschlags. Felder für Meta und Google, je nach Anbieter sind andere gefüllt. */
 export interface Entwurf {

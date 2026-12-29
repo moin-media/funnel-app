@@ -36,6 +36,9 @@ dafür kein Werkzeug.
   immer nur eine gleichzeitig.
 - Wer möchte, hinterlegt eine Budget-Warnung. Liegt eine Freigabe darüber oder lässt sich die Summe nicht sicher berechnen, passiert
   erst nach einer zweiten Bestätigung etwas.
+- Nur für Unternehmen: Jede Person bestätigt das einmal nach der Anmeldung, sonst verbindet der Server nichts. Der Zeitpunkt steht in
+  `app_metadata.unternehmer`, das kann nur der Server schreiben. Vor der Kasse kommt die Bestätigung noch einmal und steht im Verlauf.
+- Abo starten und kündigen kann nur der Inhaber.
 - Eine Lücke gefunden? Siehe [SECURITY.md](SECURITY.md).
 
 ## Einrichten

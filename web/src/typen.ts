@@ -42,19 +42,20 @@ export interface Stand {
   nutzer: Nutzer; betriebe: Betrieb[]; betrieb: Betrieb; mitglieder: Mitglied[]; einladungen: Einladung[]; einladungenAnMich: EinladungAnMich[];
   verbindungen: Verbindung[]; konten: Konto[]; freigaben: Freigabe[]; bilder: Bild[]; abo: Abo; kis: Ki[]; inhaber: boolean;
   /** Was auf diesem Server eingerichtet ist */
-  stand: { meta: boolean; google: boolean; abo: boolean };
+  stand: { meta: boolean; google: boolean; abo: boolean; unternehmer?: boolean };
 }
 
 /** Antworten der Schnittstelle: Weg -> [Eingabe, Antwort] */
 export interface Schnittstelle {
   "stand": [Record<string, never>, Stand["stand"]];
+  "unternehmer": [{ ja: boolean }, unknown];
   "freigabe": [{ id: string; ja: boolean; trotzdem?: boolean }, { status: string; meldung: string }];
   "verbinden": [{ betrieb: string; anbieter: string; schreiben: boolean }, { url: string }];
   "verbinden/abschliessen": [{ anbieter: string; code: string; zustand: string }, { betrieb: string }];
   "trennen": [{ verbindung: string }, unknown];
   "einladen": [{ betrieb: string; email: string }, unknown];
   "team/entfernen": [{ betrieb: string; user: string }, unknown];
-  "abo/bezahlen": [{ betrieb: string }, { url: string }];
+  "abo/bezahlen": [{ betrieb: string; unternehmer: boolean }, { url: string }];
   "abo/verwalten": [{ betrieb: string }, { url: string }];
   "ki/erlaubt": [{ name: string }, unknown];
   "betrieb/loeschen": [{ betrieb: string; sicher: string }, { abgemeldet?: boolean }];

@@ -13,6 +13,7 @@ async function api(n: Nutzer | string | null, weg: string, e: unknown = {}): Pro
   const r = await fetch(`${APP}/api/${weg}`, { method: "POST", headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(e) });
   return { status: r.status, d: await r.json() };
 }
+const neuesUnternehmen = async (name: string) => { const n = await neuerNutzer(name); await api(n, "unternehmer", { ja: true }); return n; };
 async function mcp(token: string) {
   const c = new Client({ name: "test", version: "1" });
   await c.connect(new StreamableHTTPClientTransport(new URL(`${APP}/mcp`), { requestInit: { headers: { authorization: `Bearer ${token}` } } }));
@@ -37,6 +38,7 @@ async function abo(betrieb: string, status = "active") {
 }
 
 const [anna, ben] = await Promise.all([neuerNutzer("anna"), neuerNutzer("ben")]);
+await Promise.all([anna, ben].map((n) => api(n, "unternehmer", { ja: true })));
 const [A, B] = await Promise.all([betriebVon(anna), betriebVon(ben)]);
 let ki: { token: string }, m: Awaited<ReturnType<typeof mcp>>, konto = "", bild = "";
 const inTagen = (n: number) => new Date(Date.now() + n * 86400e3).toISOString().slice(0, 10);
@@ -51,6 +53,23 @@ Deno.test("Ohne Anmeldung: 401 mit Wegweiser, wie Claude ihn braucht", async () 
   gleich(a.resource, `${APP}/mcp`, "resource"); gleich(a.authorization_servers, [`${URL_}/auth/v1`], "Anmeldeserver");
   gleich((await api(null, "stand")).status, 401, "App ohne Anmeldung");
   gleich((await api("eyJhbGciOiJub25lIn0.eyJzdWIiOiJ4In0.x", "stand")).status, 401, "gefälschtes Token");
+});
+
+Deno.test("Nur für Unternehmen: ohne Bestätigung geht es nicht weiter", async () => {
+  const pia = await neuerNutzer("pia"), P = await betriebVon(pia);
+  gleich((await api(pia, "stand")).d.unternehmer, false, "noch nicht bestätigt");
+  gleich((await api(pia, "verbinden", { betrieb: P, anbieter: "meta" })).status, 403, "Werbekonto verbinden");
+  gleich((await api(pia, "ki/erlaubt", { name: "Claude" })).status, 403, "KI verbinden");
+  await pia.db.auth.updateUser({ data: { unternehmer: "2020-01-01" } });
+  gleich((await api(pia, "stand")).d.unternehmer, false, "selbst eintragen zählt nicht");
+  gleich((await api(pia, "unternehmer", {})).status, 400, "Häkchen fehlt");
+  gleich((await api(pia, "unternehmer", { ja: true })).status, 200, "bestätigen");
+  gleich((await api(pia, "stand")).d.unternehmer, true, "gemerkt");
+  const erst = (await admin.auth.admin.getUserById(pia.id)).data.user!.app_metadata;
+  wahr(Date.now() - Date.parse(erst.unternehmer) < 60_000 && erst.provider === "email", "Zeitpunkt gespeichert, Rest bleibt");
+  await api(pia, "unternehmer", { ja: true });
+  gleich((await admin.auth.admin.getUserById(pia.id)).data.user!.app_metadata.unternehmer, erst.unternehmer, "der erste Zeitpunkt bleibt");
+  gleich((await api(pia, "verbinden", { betrieb: P, anbieter: "meta" })).status, 200, "jetzt geht es");
 });
 
 Deno.test("Meta verbinden: nur lesen, Zustand geschützt, Token verschlüsselt", async () => {
@@ -89,14 +108,15 @@ Deno.test("KI verbinden und kostenlos lesen", async () => {
 });
 
 Deno.test("Die KI kommt nicht an die App-Schnittstelle, die App nicht als KI durch", async () => {
-  for (const w of ["stand", "freigabe", "verbinden", "trennen", "betrieb/loeschen", "abo/bezahlen"]) gleich((await api(ki.token, w, { id: konto, ja: true, betrieb: A })).status, 403, w);
+  for (const w of ["stand", "freigabe", "verbinden", "trennen", "betrieb/loeschen", "abo/bezahlen", "unternehmer"]) gleich((await api(ki.token, w, { id: konto, ja: true, betrieb: A })).status, 403, w);
   const r = await fetch(`${APP}/mcp`, { method: "POST", headers: { authorization: `Bearer ${anna.token}`, "content-type": "application/json" }, body: "{}" });
   gleich(r.status, 401, "App-Token am MCP-Server"); await r.text();
 });
 
 Deno.test("Abo: bezahlen, freischalten, Schreibrechte holen", async () => {
   await stellen({ offeneBezahlseiten: [{ id: "cs_alt", client_reference_id: A }, { id: "cs_fremd", client_reference_id: B }] });
-  gleich((await api(anna, "abo/bezahlen", { betrieb: A })).d.url, `https://checkout.stripe.test/${A}`, "Bezahlseite");
+  gleich((await api(anna, "abo/bezahlen", { betrieb: A })).status, 400, "ohne Häkchen keine Kasse");
+  gleich((await api(anna, "abo/bezahlen", { betrieb: A, unternehmer: true })).d.url, `https://checkout.stripe.test/${A}`, "Bezahlseite");
   const zuStripe = (await stand()).aufrufe.filter((a: { dienst: string; methode: string }) => a.dienst === "stripe" && a.methode === "POST");
   gleich(zuStripe.map((a: { pfad: string }) => a.pfad), ["v1/checkout/sessions/cs_alt/expire", "v1/checkout/sessions"], "nur die eigene offene Bezahlseite wird geschlossen");
   gleich(zuStripe.at(-1).f["adaptive_pricing[enabled]"], "false", "immer in Euro");
@@ -238,7 +258,7 @@ Deno.test("Abo endet: Lesen bleibt, Schreiben nicht", async () => {
 });
 
 Deno.test("Abgelaufener Zugang wird erkannt", async () => {
-  const eva = await neuerNutzer("eva"), E = await betriebVon(eva);
+  const eva = await neuesUnternehmen("eva"), E = await betriebVon(eva);
   await verbinden(eva, E, "code-lesen-77-eins");
   gleich((await eva.db.from("werbekonten").select("name, aktiv")).data, [{ name: "Pfotenglück", aktiv: true }], "ein Konto ist gleich ausgewählt");
   await verbinden(eva, E, "code-lesen-77-eins-tot").catch(() => null);
@@ -251,7 +271,7 @@ Deno.test("Abgelaufener Zugang wird erkannt", async () => {
 });
 
 Deno.test("Meta-Löschanfrage: nur mit echter Unterschrift, löscht Zugangsdaten", async () => {
-  const dora = await neuerNutzer("dora"), D = await betriebVon(dora);
+  const dora = await neuesUnternehmen("dora"), D = await betriebVon(dora);
   await verbinden(dora, D, "code-lesen-555");
   const inhalt = Buffer.from(JSON.stringify({ algorithm: "HMAC-SHA256", user_id: "555" })).toString("base64url");
   const senden = (sig: string) => fetch(`${APP}/api/meta/daten-loeschen`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ signed_request: `${sig}.${inhalt}` }) });
@@ -263,7 +283,7 @@ Deno.test("Meta-Löschanfrage: nur mit echter Unterschrift, löscht Zugangsdaten
 });
 
 Deno.test("Mehrere Workspaces: getrennte Konten, eigenes Abo, eigenes Team, eine KI", async () => {
-  const mo = await neuerNutzer("mo"), M1 = await betriebVon(mo);
+  const mo = await neuesUnternehmen("mo"), M1 = await betriebVon(mo);
   const neu = await mo.db.rpc("betrieb_anlegen", { name: "  Malerbetrieb Nord " }), M2 = neu.data as string;
   gleich([neu.error, (await mo.db.from("betriebe").select("name").eq("id", M2).single()).data], [null, { name: "Malerbetrieb Nord" }], "angelegt");
   // Dieselbe Meta-Anmeldung in beiden Workspaces, je Firma ein anderes Konto ausgewählt
@@ -286,6 +306,9 @@ Deno.test("Mehrere Workspaces: getrennte Konten, eigenes Abo, eigenes Team, eine
   await api(mo, "einladen", { betrieb: M2, email: lea.email });
   gleich((await lea.db.rpc("einladung_beantworten", { einladung: (await lea.db.rpc("meine_einladungen")).data[0].id, ja: true })).data, M2, "Lea tritt bei");
   gleich((await lea.db.from("betriebe").select("name")).data, [{ name: "Malerbetrieb Nord" }], "Lea sieht nur diesen Workspace");
+  await abo(M2, "canceled");
+  gleich([(await api(lea, "abo/bezahlen", { betrieb: M2, unternehmer: true })).status, (await api(lea, "abo/verwalten", { betrieb: M2 })).status], [403, 403], "Abo starten und kündigen kann nur der Inhaber");
+  gleich((await api(mo, "abo/bezahlen", { betrieb: M2, unternehmer: true })).status, 200, "der Inhaber schon");
   // In einem Workspace trennen lässt den anderen verbunden. Erst beim letzten melden wir uns bei Meta ab.
   const vid = async (w: string) => (await mo.db.from("verbindungen").select("id").eq("betrieb_id", w).single()).data!.id, vorher = (await stand()).widerrufen.length;
   await api(mo, "trennen", { verbindung: await vid(M1) });

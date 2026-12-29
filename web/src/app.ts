@@ -8,6 +8,7 @@ import { seiteFreigabe } from "./seiten/freigabe.ts";
 import { seiteHilfe } from "./seiten/hilfe.ts";
 import { seite404, seiteAnmelden, seiteBald, seiteLoeschung } from "./seiten/ohne-anmeldung.ts";
 import { seiteNeu, seiteStart } from "./seiten/start.ts";
+import { seiteUnternehmer } from "./seiten/unternehmer.ts";
 import { seiteErlauben, seiteVerbunden } from "./seiten/verbinden.ts";
 import { $, $$, h, kopieren, melden, tun, wert } from "./werkzeug.ts";
 
@@ -27,6 +28,8 @@ function zeigen(s: Seite) {
 }
 function malen() {
   const p = pfad();
+  // Erst bestätigen, dann geht es dort weiter, wo die Person hinwollte. Löschen geht immer.
+  if (S.stand.unternehmer === false && p !== "loeschen") return zeigen(seiteUnternehmer());
   for (const [r, seite] of WEGE) { const m = r.exec(p); if (m) return zeigen(seite(m[1])); }
   zeigen(seite404());
 }

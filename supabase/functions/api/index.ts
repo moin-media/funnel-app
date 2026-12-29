@@ -1,10 +1,10 @@
 // Schnittstelle der App. Erreichbar über https://app.funnel.de/api/…
 import { Hinweis, json, melden } from "../_geteilt/antwort.ts";
-import { entscheiden, NETZE, trennen, verbindungSpeichern, verfuegbar } from "../_geteilt/arbeit.ts";
-import { hatAbo, istInhaber, istMitglied, lesen, type Person, person, protokoll, server } from "../_geteilt/db.ts";
+import { bericht, entscheiden, mitZugang, NETZE, trennen, verbindungSpeichern, verfuegbar, ZEITRAEUME, type ZeitName, zeitraum } from "../_geteilt/arbeit.ts";
+import { hatAbo, type Konto, istInhaber, istMitglied, lesen, type Person, person, protokoll, server } from "../_geteilt/db.ts";
 import { sha256Hex, verschluesseln, zufall } from "../_geteilt/krypto.ts";
 import { mailHtml, mailSenden, sicher } from "../_geteilt/mail.ts";
-import { unterschrieben } from "../_geteilt/meta.ts";
+import { seitenprofil, unterschrieben } from "../_geteilt/meta.ts";
 import { bezahlen, echt, ereignis, sofortBeenden, verwalten } from "../_geteilt/stripe.ts";
 import { APP_URL, eingerichtet } from "../_geteilt/umgebung.ts";
 
@@ -73,6 +73,24 @@ const WEGE: Record<string, (p: Person, e: Eingabe) => Promise<unknown>> = {
   },
 
   "freigabe": async (p, e) => await entscheiden(p, uuid(e, "id"), e.ja === true, e.trotzdem === true),
+
+  // Dieselben Zahlen, die auch die KI liest. Frisch vom Anbieter, gespeichert wird nichts.
+  "zahlen": async (p, e) => {
+    const zeit = text(e, "zeitraum", 20) as ZeitName;
+    if (!ZEITRAEUME.includes(zeit)) throw new Hinweis("Diesen Zeitraum kennen wir nicht.");
+    // RLS stellt sicher, dass das Werbekonto zum eigenen Betrieb gehört
+    const k = await lesen<Konto | null>(p.db.from("werbekonten").select("*").eq("id", uuid(e, "konto")).eq("aktiv", true).maybeSingle());
+    if (!k) throw new Hinweis("Dieses Werbekonto ist nicht verbunden oder nicht ausgewählt.", 404);
+    return await bericht(k, "kampagne", zeitraum(zeit));
+  },
+
+  // Wer steht als Absender über der Anzeige? Nur für Seiten, die in einem eigenen Vorschlag vorkommen.
+  "seite": async (p, e) => {
+    const f = await lesen(p.db.from("freigaben").select("werbekonto_id, entwurf").eq("id", uuid(e, "freigabe")).maybeSingle());
+    const k = f && await lesen<Konto | null>(p.db.from("werbekonten").select("*").eq("id", f.werbekonto_id).maybeSingle());
+    if (k?.anbieter !== "meta" || !f.entwurf?.seite_id) throw new Hinweis("Zu diesem Vorschlag gehört keine Facebook-Seite.", 404);
+    return await mitZugang(k, (z) => seitenprofil(z, f.entwurf.seite_id));
+  },
 
   // Nachweis: Die Person hat ihre KI selbst verbunden und wusste, welche Daten dorthin gehen
   "ki/erlaubt": async (p, e) => {

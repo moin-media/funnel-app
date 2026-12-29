@@ -86,7 +86,7 @@ main{max-width:568px;margin:0 auto;padding:clamp(28px,9vh,96px) 24px 88px}main.b
 /* Freigabe */
 .vorschau{display:flex;gap:18px;margin:4px 0 30px;padding-bottom:4px;overflow-x:auto;scroll-snap-type:x proximity}
 .meta-anzeige{display:flex;flex-direction:column;flex:0 0 min(330px,84vw);scroll-snap-align:start;border:1px solid var(--linie);border-radius:18px;overflow:hidden}
-.meta-anzeige figcaption{padding:14px 16px 0;line-height:1.3}.meta-anzeige figcaption b,.meta-anzeige figcaption small{display:block}.meta-anzeige figcaption b{font-weight:660;font-size:16px}
+.meta-anzeige figcaption{display:flex;align-items:center;gap:10px;padding:14px 16px 0;line-height:1.3}.meta-anzeige figcaption img{width:40px;height:40px;flex:none;border-radius:50%}.meta-anzeige [hidden]{display:none}.fakten dd small{display:block}.meta-anzeige figcaption b,.meta-anzeige figcaption small{display:block}.meta-anzeige figcaption b{font-weight:660;font-size:16px}
 .meta-anzeige p{flex:1;padding:10px 16px 14px;font-size:15.5px;line-height:1.45}
 .meta-anzeige img{width:100%;height:auto;background:var(--nebel)}
 .meta-anzeige div{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 16px;background:var(--nebel);font-size:15.5px;line-height:1.3}.meta-anzeige div b{font-weight:660}.meta-anzeige div span{flex:none;padding:8px 12px;border-radius:9px;background:#fff;font-size:14.5px;font-weight:600}
@@ -99,6 +99,11 @@ main{max-width:568px;margin:0 auto;padding:clamp(28px,9vh,96px) 24px 88px}main.b
   .freigabe{display:grid;grid-template-columns:minmax(0,1fr) 372px;gap:40px;align-items:start}.freigabe .vorschau{margin:0;flex-wrap:wrap;overflow:visible}.freigabe .meta-anzeige{flex:1 1 280px;max-width:330px}
   .freigabe .fakten div{grid-template-columns:1fr;padding:10px 0}.freigabe .entscheiden .knopf{flex:1 1 100%}
 }
+
+/* Zahlen */
+.wahlzeile{display:flex;flex-wrap:wrap;gap:12px;margin-bottom:24px}.wahlzeile label{flex:1 1 220px;font-size:15px;font-weight:620}.wahlzeile select{display:block;width:100%;min-height:52px;margin-top:6px;padding:0 14px;border:1.5px solid var(--linie);border-radius:12px;background:#fff;font-size:17px;font-weight:400}
+#zahlen .unterzeile{margin:0 0 12px}.summen{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:32px}.summen div{padding:16px 18px;border-radius:16px;background:var(--nebel)}.summen dt{color:var(--leise);font-size:15px}.summen dd{font-size:26px;line-height:1.25;font-weight:720;letter-spacing:-.02em}.summen small{display:block;font-weight:400;letter-spacing:0;line-height:1.4}
+.tabelle{overflow-x:auto}.tabelle table{width:100%;border-collapse:collapse}.tabelle th,.tabelle td{padding:13px 0 13px 18px;border-bottom:1px solid var(--linie);text-align:right;white-space:nowrap}.tabelle thead th{color:var(--leise);font-size:15px;font-weight:400}.tabelle th:first-child{padding-left:0;text-align:left;white-space:normal;min-width:150px}.tabelle tbody th{font-weight:640}
 
 /* Bilder */
 .bilder{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:22px 18px}
@@ -145,6 +150,7 @@ main{max-width:568px;margin:0 auto;padding:clamp(28px,9vh,96px) 24px 88px}main.b
   .entscheiden .knopf{flex:1 1 100%}
 }
 @media(max-width:520px){
+  .summen{grid-template-columns:1fr 1fr}
   .hinweis{flex-direction:column;align-items:flex-start}
   .anleitung>li{grid-template-columns:36px minmax(0,1fr);gap:12px}.nummer{width:36px;height:36px;font-size:16px}.anleitung h2{padding-top:5px}
   .anleitung>li>div>.skizze{margin-left:-48px}.skizze{padding:16px 16px 22px}

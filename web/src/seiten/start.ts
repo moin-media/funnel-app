@@ -1,5 +1,5 @@
 // Die Startseite stellt immer nur eine Frage: Einladung annehmen? Welches Werbekonto? Welche KI? Danach ist alles verbunden.
-import { kopfzeile, kopierfeld, zeileAuf } from "../bausteine.ts";
+import { kopfzeile, kopierfeld, zeileAuf, zeileLink } from "../bausteine.ts";
 import { D, gehen, laden, NETZ, neu, offen, S } from "../stand.ts";
 import type { Anbieter, Fertig, Konto, Seite, Verbindung } from "../typen.ts";
 import { $$, formular, h, icon, klick, melden, tag, tun, wenn } from "../werkzeug.ts";
@@ -45,7 +45,7 @@ const kiZeile = (k: { id: string; name: string }) => zeileAuf(kiName(k.name), h`
 
 function verbindungen() {
   const fehlen = ANBIETER.filter((a) => !S.verbindungen.some((v) => v.anbieter === a)), kiFehlt = KIS.filter((k) => !S.kis.some((x) => k.erkennt.test(x.name)));
-  return h`<ul class="liste">${S.verbindungen.map(kontoZeile)}${S.kis.map(kiZeile)}
+  return h`<ul class="liste">${S.konten.some((k) => k.aktiv) && zeileLink("/zahlen", "Zahlen", "Letzte 7 Tage")}${S.verbindungen.map(kontoZeile)}${S.kis.map(kiZeile)}
 ${fehlen.length + kiFehlt.length > 0 && zeileAuf("Mehr verbinden", "", h`<ul class="wahlen">${fehlen.map(wahlKonto)}${kiFehlt.map(wahlKi)}</ul>`)}</ul>`;
 }
 
@@ -56,7 +56,7 @@ function seite(): Seite {
   const konto = S.konten.some((k) => k.aktiv), ki = S.kis[0], geht = ANBIETER.some((a) => S.stand[a]);
   if (!S.verbindungen.length && geht) return frage(ki ? "" : "Schritt 1 von 2", "Wo schaltest du Werbung?", h`<ul class="wahlen">${ANBIETER.map(wahlKonto)}</ul>`, h`Du meldest dich direkt dort an, dein Passwort sehen wir nie. <a href="/hilfe/werbekonto">Noch kein Werbekonto?</a>`);
   if (S.verbindungen.length && !konto && !S.verbindungen.some((v) => lage(v).art === "schlecht")) return frage(ki ? "" : "Schritt 1 von 2", S.betriebe.length > 1 ? `Welche Werbekonten gehören zu „${S.betrieb.name}“?` : "Welche Werbekonten soll deine KI sehen?", kontenWahl(S.konten, "Weiter"));
-  if (!ki) return frage(geht ? "Schritt 2 von 2" : "", "Welche KI nutzt du?", h`<ul class="wahlen">${KIS.map(wahlKi)}</ul>`, geht ? undefined : h`Facebook und Google schalten wir gerade frei. Deine KI kannst du schon verbinden.`);
+  if (!ki) return frage(geht ? "Schritt 2 von 2" : "", "Welche KI nutzt du?", h`<ul class="wahlen">${KIS.map(wahlKi)}</ul>`, konto ? h`Du willst erst selbst nachsehen? <a href="/zahlen">Zahlen ansehen</a>` : geht ? undefined : h`Facebook und Google schalten wir gerade frei. Deine KI kannst du schon verbinden.`);
 
   const wartet = S.freigaben.filter(offen), problem = S.verbindungen.find((v) => lage(v).art !== "gut"), k = KIS.find((x) => x.erkennt.test(ki.name));
   if (!konto && !S.verbindungen.length) return { titel: "Fast fertig", html: h`${kopfzeile("Deine KI ist verbunden")}<p class="ein">Facebook und Google schalten wir gerade frei. Sobald es losgeht, verbindest du hier dein Werbekonto.</p>${verbindungen()}` };

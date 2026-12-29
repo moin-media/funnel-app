@@ -20,6 +20,7 @@ Deno.serve({ port: 9099, hostname: "0.0.0.0", onListen: () => console.log("Übun
   if (dienst === "stand") return j({ ...z, meta: [...z.meta.values()] });
   if (dienst === "meta-dialog") return Response.redirect(`${f.redirect_uri}?${new URLSearchParams({ code: `code-${f.config_id === "cfg-schreiben" ? "schreiben" : "lesen"}-4711`, state: f.state })}`);
   if (dienst === "stellen") { Object.assign(z, f); if (f.budget701) z.meta.get("701")!.adsets[0].daily_budget = f.budget701; return j({}); }
+  if (dienst === "seitenbild") return new Response(Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="), (c) => c.charCodeAt(0)), { headers: { "content-type": "image/png" } });
   z.aufrufe.push({ dienst, methode: req.method, pfad, f: { ...f, bytes: f.bytes?.length } });
 
   if (dienst === "meta") {
@@ -42,6 +43,7 @@ Deno.serve({ port: 9099, hostname: "0.0.0.0", onListen: () => console.log("Übun
     if (req.method !== "GET" && !schreibt && p !== "me/permissions") return metaFehler(200, "Recht fehlt");
     if (p === "me/adaccounts") return j({ data: [{ account_id: "111", name: "Pfotenglück", account_status: 1, currency: "EUR" }, { account_id: "112", name: "Zweitkonto", account_status: 1, currency: "EUR" }].slice(0, f.access_token.includes("eins") ? 1 : 2) });
     if (p === "me/accounts") return schreibt ? j({ data: [{ id: "900", name: "Hundeschule Pfotenglück", access_token: "SEITEN-TOKEN-GEHEIM", tasks: ["ADVERTISE"] }, { id: "901", name: "Nur lesen", tasks: ["ANALYZE"] }] }) : metaFehler(200, "Seiten");
+    if (p === "900" && req.method === "GET") return schreibt ? j({ id: "900", name: "Hundeschule Pfotenglück", followers_count: 1240, picture: { data: { url: "http://host.docker.internal:9099/seitenbild" } } }) : metaFehler(10, "pages_read_engagement");
     if (p === "me/permissions" && req.method === "DELETE") { z.widerrufen.push("meta"); return j({ success: true }); }
     if (p === "search") return j({ data: [{ key: "1", name: "Hamburg", region: "Pennsylvania", country_code: "US" }, { key: "2418779", name: "Hamburg", region: "Hamburg", country_code: "DE" }] });
     if (p.endsWith("/insights")) {

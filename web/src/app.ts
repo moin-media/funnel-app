@@ -9,10 +9,11 @@ import { seiteHilfe } from "./seiten/hilfe.ts";
 import { seite404, seiteAnmelden, seiteBald, seiteLoeschung } from "./seiten/ohne-anmeldung.ts";
 import { seiteNeu, seiteStart } from "./seiten/start.ts";
 import { seiteErlauben, seiteVerbunden } from "./seiten/verbinden.ts";
+import { seiteZahlen } from "./seiten/zahlen.ts";
 import { $, $$, h, kopieren, melden, tun, wert } from "./werkzeug.ts";
 
 const WEGE: [RegExp, (teil?: string) => Seite][] = [
-  [/^$/, seiteStart], [/^neu$/, seiteNeu], [/^freigabe\/([\w-]+)$/, seiteFreigabe], [/^bilder$/, seiteBilder],
+  [/^$/, seiteStart], [/^neu$/, seiteNeu], [/^freigabe\/([\w-]+)$/, seiteFreigabe], [/^bilder$/, seiteBilder], [/^zahlen$/, seiteZahlen],
   [/^einstellungen$/, seiteEinstellungen], [/^team$/, seiteTeam], [/^preise$/, seitePreise],
   [/^verlauf$/, seiteVerlauf], [/^loeschen$/, seiteLoeschen], [/^hilfe\/(\w+)$/, seiteHilfe], [/^erlauben$/, seiteErlauben],
 ];

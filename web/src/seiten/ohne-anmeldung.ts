@@ -3,7 +3,7 @@ import { starten } from "../app.ts";
 import { kopfzeile, schmal } from "../bausteine.ts";
 import { D, WEBSITE } from "../stand.ts";
 import type { Seite } from "../typen.ts";
-import { $, $$, formular, h, klick, tag, wert } from "../werkzeug.ts";
+import { $, $$, formular, h, klick, melden, tag, wert } from "../werkzeug.ts";
 
 /** Solange SUPABASE_URL fehlt */
 export const seiteBald = (): Seite => ({
@@ -18,15 +18,16 @@ export function seiteAnmelden(grund?: string): Seite {
   let email = "";
   const erst = () => h`<h1 tabindex="-1">${grund ? "Kurz anmelden" : "Anmelden oder starten"}</h1><p class="ein">${grund ?? "Ohne Passwort: Wir schicken dir einen Code per E-Mail."}</p>
 <form id="mail" class="formular"><label for="e">Deine E-Mail-Adresse</label><input id="e" type="email" name="email" required autocomplete="email" placeholder="deine@email.de" value="${email}"><button class="knopf">Code schicken</button>
-<small>Kostenlos. Mehr dazu, was mit deinen Daten passiert, steht im <a href="${WEBSITE}/datenschutz" target="_blank" rel="noopener">Datenschutz</a>.</small></form>`;
+<small>Kostenlos, nur für Unternehmen und Selbstständige. Mehr dazu, was mit deinen Daten passiert, steht im <a href="${WEBSITE}/datenschutz" target="_blank" rel="noopener">Datenschutz</a>.</small></form>`;
   const dann = () => h`<h1 tabindex="-1">Schau in dein Postfach</h1><p class="ein">Wir haben einen Code an <b>${email}</b> geschickt. Er gilt 60 Minuten.</p>
 <form id="code" class="formular"><label for="c">Code aus der E-Mail</label><input id="c" class="code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required placeholder="000000"><button class="knopf">Anmelden</button></form>
-<p class="klein">Nichts angekommen? Schau im Spam-Ordner nach oder <button class="textknopf" id="nochmal">ändere die Adresse</button>.</p>`;
+<p class="klein">Nichts angekommen? Schau im Spam-Ordner nach, <button class="textknopf" id="neuer-code">schick den Code erneut</button> oder <button class="textknopf" id="nochmal">ändere die Adresse</button>.</p>`;
   const zeigen = (x: ReturnType<typeof h>) => { $(".schmal main").innerHTML = wert(x); binden(); $(".schmal input").focus(); };
   const binden = () => {
     formular("#mail", async (feld) => { email = feld("email").toLowerCase(); await D.codeSenden(email); zeigen(dann()); });
     formular("#code", async (feld) => { await D.codePruefen(email, feld("code")); await starten(); });
     for (const c of $$<HTMLInputElement>("#c")) c.oninput = () => { c.value = c.value.replace(/\D/g, ""); if (c.value.length === 6) c.form!.requestSubmit(); };
+    klick("#neuer-code", async () => { await D.codeSenden(email); $<HTMLInputElement>("#c").value = ""; $("#c").focus(); melden("Neuer Code ist unterwegs. Nur der neueste gilt."); });
     klick("#nochmal", async () => zeigen(erst()));
   };
   return { titel: "Anmelden", ganz: true, html: schmal(erst()), nach: binden };

@@ -12,7 +12,7 @@ export interface Konto { id: string; verbindung_id: string; anbieter: Anbieter; 
 export interface Bild { id: string; name: string; breite: number; hoehe: number; pfad: string }
 export interface Protokoll { erstellt_am: string; quelle: "ki" | "app" | "system"; user_id?: string | null; ki_name?: string | null; text: string; ok: boolean }
 export interface Ki { id: string; name: string; seit?: string }
-export interface Abo { laeuft: boolean; bis?: string | null; endet?: string | null; kunde: boolean }
+export interface Abo { laeuft: boolean; bis?: string | null; endet?: string | null; kunde: boolean; /** Eine Abbuchung ist fehlgeschlagen, Stripe versucht es weiter */ rueckstand: boolean }
 
 /** Inhalt eines Vorschlags. Felder für Meta und Google, je nach Anbieter sind andere gefüllt. */
 export interface Entwurf {
@@ -42,7 +42,7 @@ export interface Stand {
   nutzer: Nutzer; betriebe: Betrieb[]; betrieb: Betrieb; mitglieder: Mitglied[]; einladungen: Einladung[]; einladungenAnMich: EinladungAnMich[];
   verbindungen: Verbindung[]; konten: Konto[]; freigaben: Freigabe[]; bilder: Bild[]; abo: Abo; kis: Ki[]; inhaber: boolean;
   /** Was auf diesem Server eingerichtet ist */
-  stand: { meta: boolean; google: boolean; abo: boolean };
+  stand: { meta: boolean; google: boolean; abo: boolean; unternehmer?: boolean };
 }
 
 export interface Zahlen { ausgaben_cent: number; gezeigt: number; klicks: number; anfragen: number }
@@ -51,6 +51,7 @@ export interface Bericht { zeit: { von: string; bis: string }; zeilen: (Zahlen &
 /** Antworten der Schnittstelle: Weg -> [Eingabe, Antwort] */
 export interface Schnittstelle {
   "stand": [Record<string, never>, Stand["stand"]];
+  "unternehmer": [{ ja: boolean }, unknown];
   "freigabe": [{ id: string; ja: boolean; trotzdem?: boolean }, { status: string; meldung: string }];
   "zahlen": [{ konto: string; zeitraum: string }, Bericht];
   "seite": [{ freigabe: string }, { name: string; follower: number | null; bild: string | null }];
@@ -59,7 +60,7 @@ export interface Schnittstelle {
   "trennen": [{ verbindung: string }, unknown];
   "einladen": [{ betrieb: string; email: string }, unknown];
   "team/entfernen": [{ betrieb: string; user: string }, unknown];
-  "abo/bezahlen": [{ betrieb: string }, { url: string }];
+  "abo/bezahlen": [{ betrieb: string; unternehmer: boolean }, { url: string }];
   "abo/verwalten": [{ betrieb: string }, { url: string }];
   "ki/erlaubt": [{ name: string }, unknown];
   "betrieb/loeschen": [{ betrieb: string; sicher: string }, { abgemeldet?: boolean }];

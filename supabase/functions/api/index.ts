@@ -35,17 +35,32 @@ const rueckruf = (a: string) => `${APP_URL}/verbunden/${a}`;
 async function mitgliedSein(p: Person, betrieb: string) {
   if (!(await istMitglied(p, betrieb))) throw new Hinweis("Dazu hast du keinen Zugriff.", 403);
 }
+/** Nettopreise und Bedingungen gelten nur gegenüber Unternehmen. Der Hinweis allein reicht nicht, deshalb prüft es auch der Server. */
+function unternehmerSein(p: Person) {
+  if (!p.unternehmer) throw new Hinweis("Bitte bestätige zuerst, dass du funnel für dein Unternehmen nutzt. Lade dafür die Seite neu.", 403);
+}
 async function inhaberSein(p: Person, betrieb: string) {
   if (!(await istInhaber(p, betrieb))) throw new Hinweis("Das kann nur der Inhaber.", 403);
 }
 
 const WEGE: Record<string, (p: Person, e: Eingabe) => Promise<unknown>> = {
   // deno-lint-ignore require-await
-  "stand": async (p) => ({ meta: verfuegbar("meta", p.email), google: verfuegbar("google", p.email), abo: eingerichtet.stripe() }),
+  "stand": async (p) => ({ meta: verfuegbar("meta", p.email), google: verfuegbar("google", p.email), abo: eingerichtet.stripe(), unternehmer: !!p.unternehmer }),
+
+  // Nachweis mit Zeitpunkt. Liegt in app_metadata: Das kann nur der Server schreiben, und es verschwindet mit dem Konto.
+  "unternehmer": async (p, e) => {
+    if (e.ja !== true) throw new Hinweis("Bitte setz zuerst das Häkchen.");
+    if (!p.unternehmer) {
+      const { error } = await server.auth.admin.updateUserById(p.id, { app_metadata: { unternehmer: new Date().toISOString() } });
+      if (error) throw new Error(error.message);
+    }
+    return {};
+  },
 
   "verbinden": async (p, e) => {
     const betrieb = uuid(e, "betrieb"), a = anbieter(e), schreiben = e.schreiben === true;
     await mitgliedSein(p, betrieb);
+    unternehmerSein(p);
     if (!verfuegbar(a, p.email)) throw new Hinweis(`${NETZE[a].name} schalten wir gerade frei. Wir sagen dir Bescheid, sobald es losgeht.`, 503);
     if (schreiben && !(await hatAbo(betrieb))) throw new Hinweis("Schreibrechte gehören zum Abo.", 402);
     const zustand = zufall(), pruefwort = zufall(48);
@@ -95,6 +110,7 @@ const WEGE: Record<string, (p: Person, e: Eingabe) => Promise<unknown>> = {
   // Nachweis: Die Person hat ihre KI selbst verbunden und wusste, welche Daten dorthin gehen
   "ki/erlaubt": async (p, e) => {
     const name = text(e, "name", 100);
+    unternehmerSein(p);
     const b = await lesen<{ betrieb_id: string }[]>(server.from("mitglieder").select("betrieb_id").eq("user_id", p.id));
     for (const { betrieb_id } of b) {
       await protokoll({ betrieb_id, user_id: p.id, quelle: "app", ki_name: name, aktion: "ki_erlaubt", text: `${name} erlaubt, Berichte, Kampagnen, Seiten- und Bildnamen der ausgewählten Werbekonten zu lesen und Vorschläge zu machen` });
@@ -108,6 +124,9 @@ const WEGE: Record<string, (p: Person, e: Eingabe) => Promise<unknown>> = {
     await inhaberSein(p, betrieb);
     const heuteSchon = await lesen<unknown[]>(server.from("protokoll").select("id").eq("betrieb_id", betrieb).eq("aktion", "eingeladen").gt("erstellt_am", new Date(Date.now() - 86_400_000).toISOString()));
     if (heuteSchon.length >= 30) throw new Hinweis("Heute hast du schon 30 Einladungen verschickt. Morgen geht es weiter.", 429);
+    if ((await lesen<unknown[]>(server.from("mitglieder").select("user_id").eq("betrieb_id", betrieb).eq("email", email))).length) throw new Hinweis("Diese Person ist schon im Team.");
+    // Eine abgelaufene Einladung darf der neuen nicht im Weg stehen
+    await lesen(server.from("einladungen").delete().eq("betrieb_id", betrieb).eq("email", email).lt("laeuft_ab", new Date().toISOString()));
     const { error } = await p.db.from("einladungen").insert({ betrieb_id: betrieb, email });
     if (error?.code === "23505") throw new Hinweis("Diese Person ist schon eingeladen.");
     if (error) throw new Error(error.message);
@@ -119,7 +138,7 @@ const WEGE: Record<string, (p: Person, e: Eingabe) => Promise<unknown>> = {
         titel: `Komm ins Team von ${sicher(name)}`, text: `${sicher(p.email)} hat dich zu funnel eingeladen. Dort nutzt ihr dieselben Werbekonten mit eurer KI.`,
         knopf: "Einladung ansehen", klein: `Melde dich mit <b>${sicher(email)}</b> an, ohne Passwort. Die Einladung gilt 14 Tage. Du kennst die Person nicht? Dann lösch diese E-Mail einfach.`,
       }),
-    });
+    }).catch((f) => melden("mail", f));
     await protokoll({ betrieb_id: betrieb, user_id: p.id, quelle: "app", aktion: "eingeladen", text: `${email} eingeladen` });
     return {};
   },
@@ -136,7 +155,15 @@ const WEGE: Record<string, (p: Person, e: Eingabe) => Promise<unknown>> = {
     return {};
   },
 
-  "abo/bezahlen": async (p, e) => { await mitgliedSein(p, uuid(e, "betrieb")); return { url: await bezahlen(p, uuid(e, "betrieb")) }; },
+  // Bezahlen und kündigen liegen in einer Hand: beim Inhaber
+  "abo/bezahlen": async (p, e) => {
+    const betrieb = uuid(e, "betrieb");
+    await inhaberSein(p, betrieb);
+    if (e.unternehmer !== true) throw new Hinweis("Bitte bestätige zuerst, dass du das Abo für dein Unternehmen abschließt. Lade dafür die Seite neu.");
+    const url = await bezahlen(p, betrieb);
+    await protokoll({ betrieb_id: betrieb, user_id: p.id, quelle: "app", aktion: "abo_unternehmer", text: "Zur Kasse gegangen und bestätigt: Das Abo ist für ein Unternehmen" });
+    return { url };
+  },
   "abo/verwalten": async (p, e) => { await inhaberSein(p, uuid(e, "betrieb")); return { url: await verwalten(uuid(e, "betrieb")) }; },
 
   "betrieb/loeschen": async (p, e) => {
@@ -195,7 +222,7 @@ Deno.serve(async (req) => {
     const p = await person(req);
     if (!p) return json({ fehler: "Bitte melde dich neu an." }, 401);
     if (p.client) return json({ fehler: "Das geht nur in der App, nicht über eine KI." }, 403);
-    return json(await tun(p, await req.json().catch(() => ({}))));
+    return json(await tun(p, (await req.json().catch(() => null)) ?? {}));
   } catch (f) {
     if (f instanceof Hinweis) return json({ fehler: f.message }, f.status);
     melden(`api/${weg}`, f);

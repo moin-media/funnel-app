@@ -1,7 +1,7 @@
 // Die Startseite stellt immer nur eine Frage: Einladung annehmen? Welches Werbekonto? Welche KI? Danach ist alles verbunden.
 import { kopfzeile, kopierfeld, zeileAuf, zeileLink } from "../bausteine.ts";
 import { D, gehen, laden, NETZ, neu, offen, S } from "../stand.ts";
-import type { Anbieter, Fertig, Konto, Seite, Verbindung } from "../typen.ts";
+import { type Anbieter, Fehler, type Fertig, type Konto, type Seite, type Verbindung } from "../typen.ts";
 import { $$, formular, h, icon, klick, melden, tag, tun, wenn } from "../werkzeug.ts";
 import { CLAUDE_LINK, PROBE } from "./hilfe.ts";
 
@@ -98,6 +98,6 @@ export const seiteNeu = (): Seite => ({
   html: h`${kopfzeile("Neuer Workspace")}<p class="ein">Für jede Firma einer, mit eigenen Werbekonten und eigenem Team. Kostenlos.</p>
 <form id="neu" class="formular"><label for="n">Name der Firma</label><input id="n" name="name" maxlength="80" required autocomplete="off"><button class="knopf knopf--gross">Anlegen</button></form>`,
   nach() {
-    formular("#neu", async (feld) => { await D.betriebAnlegen(feld("name")); await laden(); gehen("/"); });
+    formular("#neu", async (feld) => { if (!feld("name")) throw new Fehler("Bitte gib den Namen der Firma ein."); await D.betriebAnlegen(feld("name")); await laden(); gehen("/"); });
   },
 });

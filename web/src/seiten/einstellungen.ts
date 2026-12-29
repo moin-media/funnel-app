@@ -56,10 +56,10 @@ export function seitePreise(): Seite {
     html: h`${kopfzeile(S.abo.laeuft ? "Dein Abo läuft" : "Anzeigen mit deiner KI", ["/einstellungen", "Einstellungen"])}
 ${bezahlt && !S.abo.laeuft && h`<p class="hinweis"><span>Danke! Die Zahlung wird gerade bestätigt.</span><button class="knopf knopf--klein" id="nachsehen">Aktualisieren</button></p>`}
 <section class="plan"><p class="preis">15 €<small>im Monat für „${S.betrieb.name}“, zuzüglich Mehrwertsteuer. Nur für Unternehmen und Selbstständige.</small></p><ul>${punkte.map((p) => h`<li>${icon("haken")}${p}</li>`)}</ul>
-${S.abo.laeuft ? h`${S.abo.endet && h`<p class="aktuell">Läuft noch bis ${tag(S.abo.endet, true)}</p>`}${S.inhaber && h`<button class="knopf knopf--hell knopf--gross" id="verwalten">Rechnungen und Kündigen</button>`}` : S.stand.abo ? h`<button class="knopf knopf--hell knopf--gross" id="bezahlen">Abo starten</button>` : h`<p class="aktuell">Startet bald</p>`}</section>
-<p class="klein">Monatlich kündbar. Verbinden, Berichte und Team bleiben kostenlos, in beliebig vielen Workspaces. Dein Werbebudget zahlst du direkt an Meta oder Google.</p>`,
+${S.abo.laeuft ? h`${S.abo.endet && h`<p class="aktuell">Läuft noch bis ${tag(S.abo.endet, true)}</p>`}${S.inhaber && h`<button class="knopf knopf--hell knopf--gross" id="verwalten">Rechnungen und Kündigen</button>`}` : S.stand.abo ? S.inhaber ? h`<form id="bezahlen" class="bestaetigen"><label><input type="checkbox" name="ja" value="1" required><span>Ich schließe das Abo für mein Unternehmen oder meine selbstständige Arbeit ab.</span></label><button class="knopf knopf--hell knopf--gross">Abo starten</button></form>` : h`<p class="aktuell">Das Abo kann nur der Inhaber starten: ${S.mitglieder.find((m) => m.rolle === "inhaber")?.email}</p>` : h`<p class="aktuell">Startet bald</p>`}</section>
+<p class="klein">Monatlich kündbar zum Ende des bezahlten Monats, bis dahin läuft alles weiter. Verbinden, Berichte und Team bleiben kostenlos, in beliebig vielen Workspaces. Dein Werbebudget zahlst du direkt an Meta oder Google.</p>`,
     nach() {
-      klick("#bezahlen", async () => { location.href = (await D.api("abo/bezahlen", { betrieb: S.betrieb.id })).url; });
+      formular("#bezahlen", async (feld) => { location.href = (await D.api("abo/bezahlen", { betrieb: S.betrieb.id, unternehmer: feld("ja") === "1" })).url; });
       klick("#verwalten", async () => { location.href = (await D.api("abo/verwalten", { betrieb: S.betrieb.id })).url; });
       klick("#nachsehen", neu);
     },
@@ -81,6 +81,7 @@ export function seiteVerlauf(): Seite {
 export const seiteLoeschen = (): Seite => ({
   titel: "Löschen",
   html: h`${kopfzeile(`„${S.betrieb.name}“ löschen`, ["/einstellungen", "Einstellungen"])}<p class="ein">Wir trennen die Werbekonten, beenden das Abo und löschen alle Daten dieses Workspace.${S.betriebe.length === 1 && " Es ist dein letzter, damit löschen wir auch dein Konto bei funnel."} Laufende Anzeigen laufen beim Anbieter weiter.</p>
+${S.abo.laeuft && h`<p class="hinweis"><span>Dein Abo endet damit sofort. Für den schon bezahlten Monat gibt es kein Geld zurück. Willst du ihn noch nutzen, <a href="/preise">kündige zuerst nur das Abo</a>.</span></p>`}
 <form id="weg" class="formular"><label for="s">Schreib zur Sicherheit „löschen“</label><input id="s" name="s" required autocomplete="off"><button class="knopf knopf--schlecht">Endgültig löschen</button></form>`,
   nach() {
     formular("#weg", async (feld) => {

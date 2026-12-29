@@ -19,14 +19,18 @@ async function stripe(methode: "GET" | "POST" | "DELETE", pfad: string, felder?:
   return d;
 }
 
+/** Schließt offene Bezahlseiten für diesen Workspace */
+async function bezahlseitenSchliessen(betrieb: string) {
+  const offen = await stripe("GET", "checkout/sessions?status=open&limit=100");
+  for (const o of offen.data) if (o.client_reference_id === betrieb) await stripe("POST", `checkout/sessions/${o.id}/expire`);
+}
+
 export async function bezahlen(p: Person, betrieb: string): Promise<string> {
   if (!eingerichtet.stripe()) throw new Hinweis("Das Abo startet bald. Bis dahin kannst du alle Berichte kostenlos lesen.", 503);
   const abo = await lesen<{ status: string; stripe_kunde: string | null } | null>(server.from("abos").select("status, stripe_kunde").eq("betrieb_id", betrieb).maybeSingle());
   if (abo && ["active", "trialing", "past_due"].includes(abo.status)) throw new Hinweis("Für diesen Workspace läuft schon ein Abo.");
   const { name } = await lesen<{ name: string }>(server.from("betriebe").select("name").eq("id", betrieb).single());
-  // Offene Bezahlseiten für diesen Workspace schließen, sonst entstehen aus zwei Tabs zwei Abos.
-  const offen = await stripe("GET", "checkout/sessions?status=open&limit=100");
-  for (const o of offen.data) if (o.client_reference_id === betrieb) await stripe("POST", `checkout/sessions/${o.id}/expire`);
+  await bezahlseitenSchliessen(betrieb); // Sonst entstehen aus zwei Tabs zwei Abos
   const s = await stripe("POST", "checkout/sessions", {
     mode: "subscription", locale: "de", "adaptive_pricing[enabled]": "false", // Immer in Euro, auch aus dem Ausland
     expires_at: String(Math.floor(Date.now() / 1000) + 3600), client_reference_id: betrieb,
@@ -50,6 +54,8 @@ export async function verwalten(betrieb: string): Promise<string> {
 }
 
 export async function sofortBeenden(betrieb: string) {
+  // Wer in einem anderen Tab noch bezahlt, hätte sonst ein Abo ohne Workspace, das niemand kündigen kann
+  if (eingerichtet.stripe()) await bezahlseitenSchliessen(betrieb);
   const abo = await lesen<{ stripe_abo: string | null; status: string } | null>(server.from("abos").select("stripe_abo, status").eq("betrieb_id", betrieb).maybeSingle());
   if (abo?.stripe_abo && !["canceled", "incomplete_expired"].includes(abo.status)) await stripe("DELETE", `subscriptions/${abo.stripe_abo}`);
 }

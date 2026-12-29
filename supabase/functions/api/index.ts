@@ -90,6 +90,9 @@ const WEGE: Record<string, (p: Person, e: Eingabe) => Promise<unknown>> = {
     await inhaberSein(p, betrieb);
     const heuteSchon = await lesen<unknown[]>(server.from("protokoll").select("id").eq("betrieb_id", betrieb).eq("aktion", "eingeladen").gt("erstellt_am", new Date(Date.now() - 86_400_000).toISOString()));
     if (heuteSchon.length >= 30) throw new Hinweis("Heute hast du schon 30 Einladungen verschickt. Morgen geht es weiter.", 429);
+    if ((await lesen<unknown[]>(server.from("mitglieder").select("user_id").eq("betrieb_id", betrieb).eq("email", email))).length) throw new Hinweis("Diese Person ist schon im Team.");
+    // Eine abgelaufene Einladung darf der neuen nicht im Weg stehen
+    await lesen(server.from("einladungen").delete().eq("betrieb_id", betrieb).eq("email", email).lt("laeuft_ab", new Date().toISOString()));
     const { error } = await p.db.from("einladungen").insert({ betrieb_id: betrieb, email });
     if (error?.code === "23505") throw new Hinweis("Diese Person ist schon eingeladen.");
     if (error) throw new Error(error.message);
@@ -101,7 +104,7 @@ const WEGE: Record<string, (p: Person, e: Eingabe) => Promise<unknown>> = {
         titel: `Komm ins Team von ${sicher(name)}`, text: `${sicher(p.email)} hat dich zu funnel eingeladen. Dort nutzt ihr dieselben Werbekonten mit eurer KI.`,
         knopf: "Einladung ansehen", klein: `Melde dich mit <b>${sicher(email)}</b> an, ohne Passwort. Die Einladung gilt 14 Tage. Du kennst die Person nicht? Dann lösch diese E-Mail einfach.`,
       }),
-    });
+    }).catch((f) => melden("mail", f));
     await protokoll({ betrieb_id: betrieb, user_id: p.id, quelle: "app", aktion: "eingeladen", text: `${email} eingeladen` });
     return {};
   },
@@ -177,7 +180,7 @@ Deno.serve(async (req) => {
     const p = await person(req);
     if (!p) return json({ fehler: "Bitte melde dich neu an." }, 401);
     if (p.client) return json({ fehler: "Das geht nur in der App, nicht über eine KI." }, 403);
-    return json(await tun(p, await req.json().catch(() => ({}))));
+    return json(await tun(p, (await req.json().catch(() => null)) ?? {}));
   } catch (f) {
     if (f instanceof Hinweis) return json({ fehler: f.message }, f.status);
     melden(`api/${weg}`, f);

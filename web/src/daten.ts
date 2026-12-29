@@ -29,7 +29,8 @@ export class Daten {
     const { error } = await this.db.auth.verifyOtp({ email, token, type: "email" });
     if (error) throw new Fehler("Der Code stimmt nicht oder ist abgelaufen.");
   }
-  async abmelden() { await this.db.auth.signOut(); }
+  /** Nur dieses Gerät. Ohne "local" beendet Supabase alle Sitzungen, auch die der verbundenen KIs. */
+  async abmelden() { await this.db.auth.signOut({ scope: "local" }); }
 
   async api<W extends keyof Schnittstelle>(weg: W, eingabe: Schnittstelle[W][0], ohneAnmeldung = false): Promise<Schnittstelle[W][1]> {
     const kopf: Record<string, string> = { "content-type": "application/json" };
@@ -53,6 +54,10 @@ export class Daten {
     if (!betriebe.length) { await ok(db.rpc("betrieb_sichern")); betriebe = await alle(); }
     const gemerkt = localStorage.getItem("funnel-betrieb");
     const betrieb = betriebe.find((b) => b.id === gemerkt) ?? betriebe[0];
+    if (!betrieb && [401, 403].includes((await db.auth.getUser()).error?.status ?? 0)) {
+      // Anderswo abgemeldet oder Konto gelöscht: Das Token sieht hier noch gültig aus, die Datenbank gibt aber nichts mehr heraus
+      await this.abmelden(); location.reload();
+    }
     if (!betrieb) throw new Fehler("Dein Workspace konnte nicht geladen werden. Bitte lade die Seite neu.");
     const im = (t: string) => db.from(t).select("*").eq("betrieb_id", betrieb.id);
     const [mitglieder, einladungen, verbindungen, konten, freigaben, bilder, abos, aboLaeuft, einladungenAnMich, stand, kis] = await Promise.all([
@@ -62,14 +67,14 @@ export class Daten {
       ok<Stand["konten"]>(im("werbekonten").order("name")),
       ok<Stand["freigaben"]>(im("freigaben").order("erstellt_am", { ascending: false }).limit(50)),
       ok<Bild[]>(im("bilder").order("erstellt_am", { ascending: false })),
-      ok<{ bezahlt_bis: string | null; endet_am: string | null; stripe_kunde: string | null }[]>(im("abos")),
+      ok<{ status: string; bezahlt_bis: string | null; endet_am: string | null; stripe_kunde: string | null }[]>(im("abos")),
       ok<boolean>(db.rpc("abo_laeuft", { b: betrieb.id })),
       ok<EinladungAnMich[]>(db.rpc("meine_einladungen")),
       this.api("stand", {}),
       db.auth.oauth.listGrants().then((r) => r.data ?? [], () => []),
     ]);
     const a = abos[0];
-    const abo: Abo = { laeuft: aboLaeuft === true, bis: a?.bezahlt_bis, endet: a?.endet_am, kunde: !!a?.stripe_kunde };
+    const abo: Abo = { laeuft: aboLaeuft === true, bis: a?.bezahlt_bis, endet: a?.endet_am, kunde: !!a?.stripe_kunde, rueckstand: a?.status === "past_due" };
     return {
       nutzer, betriebe, betrieb, mitglieder, einladungen, verbindungen, konten, freigaben, bilder, abo, stand, einladungenAnMich,
       kis: kis.map((g) => ({ id: g.client.id, name: g.client.name || "KI", seit: g.granted_at })),

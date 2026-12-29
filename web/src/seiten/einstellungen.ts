@@ -55,7 +55,7 @@ export function seitePreise(): Seite {
     titel: "Abo",
     html: h`${kopfzeile(S.abo.laeuft ? "Dein Abo läuft" : "Anzeigen mit deiner KI", ["/einstellungen", "Einstellungen"])}
 ${bezahlt && !S.abo.laeuft && h`<p class="hinweis"><span>Danke! Die Zahlung wird gerade bestätigt.</span><button class="knopf knopf--klein" id="nachsehen">Aktualisieren</button></p>`}
-<section class="plan"><p class="preis">15 €<small>im Monat für „${S.betrieb.name}“, zuzüglich Mehrwertsteuer</small></p><ul>${punkte.map((p) => h`<li>${icon("haken")}${p}</li>`)}</ul>
+<section class="plan"><p class="preis">15 €<small>im Monat für „${S.betrieb.name}“, zuzüglich Mehrwertsteuer. Nur für Unternehmen und Selbstständige.</small></p><ul>${punkte.map((p) => h`<li>${icon("haken")}${p}</li>`)}</ul>
 ${S.abo.laeuft ? h`${S.abo.endet && h`<p class="aktuell">Läuft noch bis ${tag(S.abo.endet, true)}</p>`}${S.inhaber && h`<button class="knopf knopf--hell knopf--gross" id="verwalten">Rechnungen und Kündigen</button>`}` : S.stand.abo ? h`<button class="knopf knopf--hell knopf--gross" id="bezahlen">Abo starten</button>` : h`<p class="aktuell">Startet bald</p>`}</section>
 <p class="klein">Monatlich kündbar. Verbinden, Berichte und Team bleiben kostenlos, in beliebig vielen Workspaces. Dein Werbebudget zahlst du direkt an Meta oder Google.</p>`,
     nach() {

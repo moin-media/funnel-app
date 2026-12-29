@@ -8,7 +8,8 @@ const ohneSpeicher = { auth: { persistSession: false, autoRefreshToken: false, d
 /** Voller Zugriff. Nur benutzen, nachdem geprüft ist, dass die Person zum Betrieb gehört. */
 export const server: SupabaseClient = createClient(SUPABASE_URL, SCHLUESSEL_SERVER, ohneSpeicher);
 
-export interface Person { id: string; email: string; client?: string; token: string; db: SupabaseClient }
+/** `unternehmer`: wann die Person bestätigt hat, dass sie funnel für ein Unternehmen nutzt */
+export interface Person { id: string; email: string; unternehmer?: string; client?: string; token: string; db: SupabaseClient }
 
 /** Prüft das Token bei Supabase (auch ob die Sitzung noch gilt). `db` sieht nur, was RLS dieser Person erlaubt. */
 export async function person(req: Request): Promise<Person | null> {
@@ -18,7 +19,7 @@ export async function person(req: Request): Promise<Person | null> {
   if (error || !data.user?.email) return null;
   const inhalt = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0))));
   const db = createClient(SUPABASE_URL, SCHLUESSEL_OFFEN, { ...ohneSpeicher, global: { headers: { Authorization: `Bearer ${token}` } } });
-  return { id: data.user.id, email: data.user.email, client: inhalt.client_id || undefined, token, db };
+  return { id: data.user.id, email: data.user.email, unternehmer: data.user.app_metadata?.unternehmer, client: inhalt.client_id || undefined, token, db };
 }
 
 // deno-lint-ignore no-explicit-any

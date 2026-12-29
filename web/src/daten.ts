@@ -12,7 +12,7 @@ export async function verbinden(): Promise<Daten | null> {
 
 const ok = async <T>(anfrage: PromiseLike<PostgrestSingleResponse<T>>): Promise<T> => {
   const { data, error } = await anfrage;
-  if (error) throw new Fehler("Das konnten wir gerade nicht laden. Bitte lade die Seite neu.");
+  if (error) throw new Fehler("Das hat gerade nicht geklappt. Prüf kurz deine Internetverbindung und versuch es noch einmal.");
   return data;
 };
 
@@ -54,7 +54,8 @@ export class Daten {
     if (!betriebe.length) { await ok(db.rpc("betrieb_sichern")); betriebe = await alle(); }
     const gemerkt = localStorage.getItem("funnel-betrieb");
     const betrieb = betriebe.find((b) => b.id === gemerkt) ?? betriebe[0];
-    if (!betrieb && [401, 403].includes((await db.auth.getUser()).error?.status ?? 0)) {
+    const f = betrieb ? null : (await db.auth.getUser()).error;
+    if (f && f.name !== "AuthRetryableFetchError") {
       // Anderswo abgemeldet oder Konto gelöscht: Das Token sieht hier noch gültig aus, die Datenbank gibt aber nichts mehr heraus
       await this.abmelden(); location.reload();
     }

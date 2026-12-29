@@ -4,11 +4,14 @@ import { lesen, type Person, protokoll, server } from "./db.ts";
 import { gleich, hmacHex } from "./krypto.ts";
 import { APP_URL, eingerichtet, env } from "./umgebung.ts";
 
+// Feste Version der Schnittstelle, damit eine Umstellung im Stripe-Konto hier nichts verändert
+const VERSION = "2026-12-16.endive";
+
 // deno-lint-ignore no-explicit-any
-async function stripe(methode: "GET" | "POST" | "DELETE", pfad: string, felder?: Record<string, string>, einmalig?: string): Promise<any> {
+async function stripe(methode: "GET" | "POST" | "DELETE", pfad: string, felder?: Record<string, string>): Promise<any> {
   const r = await fetch(`${env("STRIPE_API", "https://api.stripe.com")}/v1/${pfad}`, {
     method: methode, signal: AbortSignal.timeout(20_000),
-    headers: { authorization: `Bearer ${env("STRIPE_SCHLUESSEL")}`, "content-type": "application/x-www-form-urlencoded", ...(einmalig ? { "idempotency-key": einmalig } : {}) },
+    headers: { authorization: `Bearer ${env("STRIPE_SCHLUESSEL")}`, "content-type": "application/x-www-form-urlencoded", "stripe-version": VERSION },
     body: felder ? new URLSearchParams(felder) : undefined,
   });
   const d = await r.json();
@@ -21,8 +24,12 @@ export async function bezahlen(p: Person, betrieb: string): Promise<string> {
   const abo = await lesen<{ status: string; stripe_kunde: string | null } | null>(server.from("abos").select("status, stripe_kunde").eq("betrieb_id", betrieb).maybeSingle());
   if (abo && ["active", "trialing", "past_due"].includes(abo.status)) throw new Hinweis("Für diesen Workspace läuft schon ein Abo.");
   const { name } = await lesen<{ name: string }>(server.from("betriebe").select("name").eq("id", betrieb).single());
+  // Offene Bezahlseiten für diesen Workspace schließen, sonst entstehen aus zwei Tabs zwei Abos.
+  const offen = await stripe("GET", "checkout/sessions?status=open&limit=100");
+  for (const o of offen.data) if (o.client_reference_id === betrieb) await stripe("POST", `checkout/sessions/${o.id}/expire`);
   const s = await stripe("POST", "checkout/sessions", {
-    mode: "subscription", locale: "de", client_reference_id: betrieb,
+    mode: "subscription", locale: "de", "adaptive_pricing[enabled]": "false", // Immer in Euro, auch aus dem Ausland
+    expires_at: String(Math.floor(Date.now() / 1000) + 3600), client_reference_id: betrieb,
     "line_items[0][price]": env("STRIPE_PREIS"), "line_items[0][quantity]": "1",
     ...(abo?.stripe_kunde ? { customer: abo.stripe_kunde, "customer_update[address]": "auto", "customer_update[name]": "auto" } : { customer_email: p.email }),
     // Der Name steht auch auf der Rechnung. Wer mehrere Workspaces hat, erkennt so, wofür sie ist.

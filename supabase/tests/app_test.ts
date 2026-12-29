@@ -95,7 +95,11 @@ Deno.test("Die KI kommt nicht an die App-Schnittstelle, die App nicht als KI dur
 });
 
 Deno.test("Abo: bezahlen, freischalten, Schreibrechte holen", async () => {
+  await stellen({ offeneBezahlseiten: [{ id: "cs_alt", client_reference_id: A }, { id: "cs_fremd", client_reference_id: B }] });
   gleich((await api(anna, "abo/bezahlen", { betrieb: A })).d.url, `https://checkout.stripe.test/${A}`, "Bezahlseite");
+  const zuStripe = (await stand()).aufrufe.filter((a: { dienst: string; methode: string }) => a.dienst === "stripe" && a.methode === "POST");
+  gleich(zuStripe.map((a: { pfad: string }) => a.pfad), ["v1/checkout/sessions/cs_alt/expire", "v1/checkout/sessions"], "nur die eigene offene Bezahlseite wird geschlossen");
+  gleich(zuStripe.at(-1).f["adaptive_pricing[enabled]"], "false", "immer in Euro");
   const falsch = await fetch(`${APP}/api/stripe`, { method: "POST", headers: { "stripe-signature": `t=${Math.floor(Date.now() / 1000)},v1=00` }, body: "{}" });
   gleich(falsch.status, 400, "gefälschtes Stripe-Ereignis"); await falsch.text();
   await abo(A);

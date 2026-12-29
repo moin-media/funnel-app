@@ -21,7 +21,7 @@
       "enable_confirmations": true,
       "max_frequency": "1s",
       "otp_length": 6,
-      "otp_expiry": 900,
+      "otp_expiry": 3600,
       "template": {
         "magic_link": { "subject": "{{ .Token }} ist dein Code für funnel", "content_path": "./supabase/vorlagen/code.html" },
         "confirmation": { "subject": "{{ .Token }} ist dein Code für funnel", "content_path": "./supabase/vorlagen/code.html" }

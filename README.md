@@ -54,7 +54,7 @@ dafür kein Werkzeug.
 | Einstellung | Wert |
 |---|---|
 | Site URL und erlaubte Weiterleitung | die Adresse der App, zum Beispiel `https://app.beispiel.de` |
-| E-Mail-Code | 6 Ziffern, gültig 900 Sekunden |
+| E-Mail-Code | 6 Ziffern, gültig 3600 Sekunden |
 | E-Mail-Vorlagen „Magic Link“ und „Confirm signup“ | Inhalt aus `supabase/vorlagen/code.html`, Betreff `{{ .Token }} ist dein Code für funnel` |
 | SMTP | eigener Versand. Ohne ihn verschickt Supabase nur wenige E-Mails pro Stunde |
 | OAuth Server | einschalten, Authorization Path `/erlauben`, „Allow Dynamic OAuth Apps“ an. Darüber melden sich die KIs an |

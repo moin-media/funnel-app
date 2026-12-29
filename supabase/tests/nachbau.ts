@@ -5,7 +5,7 @@ export const GEHEIM = "meta-app-geheimnis";
 
 interface Kampagne { id: string; name: string; status: string; daily_budget?: string; adsets: { id: string; daily_budget: string; effective_status: string; end_time?: string }[]; ads: number }
 // deno-lint-ignore no-explicit-any
-const z: any = { meta: new Map<string, Kampagne>(), zusatz: [] as any[], google: [{ id: "501", name: "Notdienst", status: "PAUSED", mikro: 20_000_000 }], aufrufe: [] as any[], mails: [] as any[], widerrufen: [] as string[], fehlerBei: "", abo: { status: "active" } as any, n: 1000, googleRefresh: 0 };
+const z: any = { meta: new Map<string, Kampagne>(), zusatz: [] as any[], google: [{ id: "501", name: "Notdienst", status: "PAUSED", mikro: 20_000_000 }], aufrufe: [] as any[], mails: [] as any[], widerrufen: [] as string[], fehlerBei: "", abo: { status: "active" } as any, offeneBezahlseiten: [] as any[], n: 1000, googleRefresh: 0 };
 z.meta.set("701", { id: "701", name: "Rückenkurs", status: "PAUSED", adsets: [{ id: "801", daily_budget: "800", effective_status: "ACTIVE" }], ads: 1 });
 z.meta.set("702", { id: "702", name: "Sommerfest", status: "ACTIVE", adsets: [{ id: "802", daily_budget: "500", effective_status: "ACTIVE" }], ads: 1 });
 const j = (d: unknown, status = 200) => Response.json(d as object, { status });
@@ -100,6 +100,8 @@ Deno.serve({ port: 9099, hostname: "0.0.0.0", onListen: () => console.log("Übun
   if (dienst === "stripe") {
     if (req.headers.get("authorization") !== "Bearer sk_test") return j({ error: { type: "auth" } }, 401);
     const p = pfad.replace(/^v1\//, "");
+    if (p === "checkout/sessions" && req.method === "GET") return j({ data: z.offeneBezahlseiten });
+    if (/^checkout\/sessions\/[^/]+\/expire$/.test(p)) return j({ id: p.split("/")[2], status: "expired" });
     if (p === "checkout/sessions") return j({ url: "https://checkout.stripe.test/" + f.client_reference_id });
     if (p === "billing_portal/sessions") return j({ url: "https://billing.stripe.test/" + f.customer });
     if (p.startsWith("subscriptions/")) { if (req.method === "DELETE") z.abo.status = "canceled"; return j({ id: p.split("/")[1], customer: "cus_" + z.abo.betrieb_id, status: z.abo.status, metadata: { betrieb_id: z.abo.betrieb_id }, items: { data: [{ current_period_end: Math.floor(Date.now() / 1000) + 30 * 86400 }] } }); }

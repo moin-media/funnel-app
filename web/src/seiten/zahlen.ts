@@ -1,7 +1,7 @@
 // Dieselben Zahlen, die auch die KI liest. Sie kommen bei jedem Aufruf frisch vom Anbieter.
 import { kopfzeile } from "../bausteine.ts";
 import { D, NETZ, S } from "../stand.ts";
-import { type Bericht, Fehler, type Seite, type Zahlen } from "../typen.ts";
+import { ANBIETER, type Bericht, Fehler, type Seite, type Zahlen } from "../typen.ts";
 import { $, geld, h, tag, wenn, wert, zahl } from "../werkzeug.ts";
 
 const ZEIT = { letzte_7_tage: "Letzte 7 Tage", letzte_30_tage: "Letzte 30 Tage", dieser_monat: "Dieser Monat", letzter_monat: "Letzter Monat" };
@@ -22,7 +22,7 @@ export function seiteZahlen(): Seite {
   return {
     titel: "Zahlen", breit: true,
     html: h`${kopfzeile("Zahlen", ["/", "Start"])}<form id="wahl" class="wahlzeile">
-<label>Werbekonto<select name="konto">${konten.map((k) => h`<option value="${k.id}">${k.name} (${NETZ[k.anbieter]})</option>`)}</select></label>
+<label>Werbekonto<select name="konto">${ANBIETER.map((a) => [a, konten.filter((k) => k.anbieter === a)] as const).map(([a, liste]) => liste.length > 0 && h`<optgroup label="${NETZ[a]}">${liste.map((k) => h`<option value="${k.id}">${k.name || k.externe_id}</option>`)}</optgroup>`)}</select></label>
 <label>Zeitraum<select name="zeitraum">${Object.entries(ZEIT).map(([k, n]) => h`<option value="${k}" ${wenn(k === "letzte_7_tage", "selected")}>${n}</option>`)}</select></label></form>
 <div id="zahlen" aria-live="polite"></div>`,
     async nach() {

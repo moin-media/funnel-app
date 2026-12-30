@@ -1,5 +1,7 @@
 // Was die Datenbank liefert (supabase/migrations) und was die Schnittstelle /api antwortet
 export type Anbieter = "meta" | "google";
+/** In dieser Reihenfolge erscheinen die Kanäle überall */
+export const ANBIETER: Anbieter[] = ["meta", "google"];
 
 export interface Nutzer { id: string; email?: string }
 /** Ein Workspace: eine Firma mit eigenen Werbekonten, eigenem Team und eigenem Abo */
@@ -8,7 +10,7 @@ export interface Mitglied { user_id: string; email: string; rolle: "inhaber" | "
 export interface Einladung { id: string; email: string }
 export interface EinladungAnMich { id: string; betrieb: string; von: string }
 export interface Verbindung { id: string; anbieter: Anbieter; name: string; status: "aktiv" | "erneuern"; schreiben: boolean; verbunden_am: string; laeuft_ab: string | null }
-export interface Konto { id: string; verbindung_id: string; anbieter: Anbieter; name: string; waehrung: string; aktiv: boolean }
+export interface Konto { id: string; verbindung_id: string; anbieter: Anbieter; externe_id: string; name: string; waehrung: string; aktiv: boolean }
 export interface Bild { id: string; name: string; breite: number; hoehe: number; pfad: string }
 export interface Protokoll { erstellt_am: string; quelle: "ki" | "app" | "system"; user_id?: string | null; ki_name?: string | null; text: string; ok: boolean }
 export interface Ki { id: string; name: string; seit?: string }

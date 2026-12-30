@@ -5,7 +5,7 @@ export const GEHEIM = "meta-app-geheimnis";
 
 interface Kampagne { id: string; name: string; status: string; daily_budget?: string; adsets: { id: string; daily_budget: string; effective_status: string; end_time?: string }[]; ads: number }
 // deno-lint-ignore no-explicit-any
-const z: any = { meta: new Map<string, Kampagne>(), zusatz: [] as any[], google: [{ id: "501", name: "Notdienst", status: "PAUSED", mikro: 20_000_000 }], aufrufe: [] as any[], mails: [] as any[], widerrufen: [] as string[], fehlerBei: "", abo: { status: "active" } as any, offeneBezahlseiten: [] as any[], n: 1000, googleRefresh: 0 };
+const z: any = { meta: new Map<string, Kampagne>(), zusatz: [] as any[], google: [{ id: "501", name: "Notdienst", status: "PAUSED", mikro: 20_000_000 }], aufrufe: [] as any[], mails: [] as any[], widerrufen: [] as string[], fehlerBei: "", abo: { status: "active" } as any, offeneBezahlseiten: [] as any[], n: 1000, googleRefresh: 0, googleGeprueft: 0, googleGesperrt: false };
 z.meta.set("701", { id: "701", name: "Rückenkurs", status: "PAUSED", adsets: [{ id: "801", daily_budget: "800", effective_status: "ACTIVE" }], ads: 1 });
 z.meta.set("702", { id: "702", name: "Sommerfest", status: "ACTIVE", adsets: [{ id: "802", daily_budget: "500", effective_status: "ACTIVE" }], ads: 1 });
 const j = (d: unknown, status = 200) => Response.json(d as object, { status });
@@ -88,6 +88,8 @@ Deno.serve({ port: 9099, hostname: "0.0.0.0", onListen: () => console.log("Übun
     const p = pfad.replace(/^v26\//, "");
     if (!/^Bearer g-(alt|frisch)$/.test(req.headers.get("authorization") ?? "")) return j({ error: { code: 401 } }, 401);
     if (p === "customers:listAccessibleCustomers") return j({ resourceNames: ["customers/222", "customers/333"] });
+    const nein = (art: string, code: string) => j({ error: { code: 403, details: [{ errors: [{ errorCode: { [art]: code }, message: code }] }] } }, 403);
+    if (z.googleGesperrt) return nein("authorizationError", "CLOUD_PROJECT_NOT_APPROVED_FOR_PRODUCTION");
     if (p.endsWith("googleAds:search")) {
       const q: string = f.query, c = p.split("/")[1];
       if (q.includes("FROM customer_client")) return j({ results: [{ customerClient: { id: "444", descriptiveName: "Unterkonto", manager: false, currencyCode: "EUR" } }] });
@@ -98,6 +100,8 @@ Deno.serve({ port: 9099, hostname: "0.0.0.0", onListen: () => console.log("Übun
     }
     if (p.endsWith("campaigns:mutate")) { z.google.find((k) => f.operations[0].update.resourceName.endsWith("/" + k.id))!.status = f.operations[0].update.status; return j({ results: [{}] }); }
     if (p.endsWith("campaignBudgets:mutate")) { z.google[0].mikro = Number(f.operations[0].update.amountMicros); return j({ results: [{}] }); }
+    if (p.endsWith("googleAds:mutate") && JSON.stringify(f).includes("Wunderheilung")) return nein("policyFindingError", "POLICY_FINDING");
+    if (p.endsWith("googleAds:mutate") && f.validateOnly) { z.googleGeprueft++; return j({}); }
     if (p.endsWith("googleAds:mutate")) { const c = f.mutateOperations[1].campaignOperation.create; z.google.push({ id: "555", name: c.name, status: c.status, mikro: Number(f.mutateOperations[0].campaignBudgetOperation.create.amountMicros) }); return j({ mutateOperationResponses: [{}, { campaignResult: { resourceName: "customers/222/campaigns/555" } }] }); }
   }
 

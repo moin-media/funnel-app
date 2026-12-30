@@ -36,22 +36,27 @@ async function mitgliedSein(p: Person, betrieb: string) {
   if (!(await istMitglied(p, betrieb))) throw new Hinweis("Dazu hast du keinen Zugriff.", 403);
 }
 /** Nettopreise und Bedingungen gelten nur gegenüber Unternehmen. Der Hinweis allein reicht nicht, deshalb prüft es auch der Server. */
+const bestaetigt = (p: Person) => !!p.unternehmer && !!p.bedingungen;
 function unternehmerSein(p: Person) {
-  if (!p.unternehmer) throw new Hinweis("Bitte bestätige zuerst, dass du funnel für dein Unternehmen nutzt. Lade dafür die Seite neu.", 403);
+  if (!bestaetigt(p)) throw new Hinweis("Bitte bestätige zuerst, dass du funnel für dein Unternehmen nutzt, und stimm den Nutzungsbedingungen zu. Lade dafür die Seite neu.", 403);
 }
 async function inhaberSein(p: Person, betrieb: string) {
   if (!(await istInhaber(p, betrieb))) throw new Hinweis("Das kann nur der Inhaber.", 403);
 }
 
+/** Stand der Nutzungsbedingungen auf www.funnel.de/nutzungsbedingungen. Bei einer neuen Fassung hier mit ändern. */
+const BEDINGUNGEN = "2026-12-30";
+
 const WEGE: Record<string, (p: Person, e: Eingabe) => Promise<unknown>> = {
   // deno-lint-ignore require-await
-  "stand": async (p) => ({ meta: verfuegbar("meta", p.email), google: verfuegbar("google", p.email), abo: eingerichtet.stripe(), unternehmer: !!p.unternehmer }),
+  "stand": async (p) => ({ meta: verfuegbar("meta", p.email), google: verfuegbar("google", p.email), abo: eingerichtet.stripe(), unternehmer: bestaetigt(p) }),
 
   // Nachweis mit Zeitpunkt. Liegt in app_metadata: Das kann nur der Server schreiben, und es verschwindet mit dem Konto.
   "unternehmer": async (p, e) => {
-    if (e.ja !== true) throw new Hinweis("Bitte setz zuerst das Häkchen.");
-    if (!p.unternehmer) {
-      const { error } = await server.auth.admin.updateUserById(p.id, { app_metadata: { unternehmer: new Date().toISOString() } });
+    if (e.ja !== true || e.bedingungen !== true) throw new Hinweis("Bitte setz zuerst beide Häkchen. Fehlt eins, lade die Seite neu.");
+    if (!bestaetigt(p)) {
+      const jetzt = new Date().toISOString();
+      const { error } = await server.auth.admin.updateUserById(p.id, { app_metadata: { unternehmer: p.unternehmer ?? jetzt, bedingungen: p.bedingungen ?? { fassung: BEDINGUNGEN, am: jetzt } } });
       if (error) throw new Error(error.message);
     }
     return {};
@@ -159,9 +164,9 @@ const WEGE: Record<string, (p: Person, e: Eingabe) => Promise<unknown>> = {
   "abo/bezahlen": async (p, e) => {
     const betrieb = uuid(e, "betrieb");
     await inhaberSein(p, betrieb);
-    if (e.unternehmer !== true) throw new Hinweis("Bitte bestätige zuerst, dass du das Abo für dein Unternehmen abschließt. Lade dafür die Seite neu.");
+    if (e.unternehmer !== true) throw new Hinweis("Bitte bestätige zuerst, dass du das Abo für dein Unternehmen in Deutschland abschließt. Lade dafür die Seite neu.");
     const url = await bezahlen(p, betrieb);
-    await protokoll({ betrieb_id: betrieb, user_id: p.id, quelle: "app", aktion: "abo_unternehmer", text: "Zur Kasse gegangen und bestätigt: Das Abo ist für ein Unternehmen" });
+    await protokoll({ betrieb_id: betrieb, user_id: p.id, quelle: "app", aktion: "abo_unternehmer", text: "Zur Kasse gegangen und bestätigt: Das Abo ist für ein Unternehmen mit Sitz in Deutschland" });
     return { url };
   },
   "abo/verwalten": async (p, e) => { await inhaberSein(p, uuid(e, "betrieb")); return { url: await verwalten(uuid(e, "betrieb")) }; },

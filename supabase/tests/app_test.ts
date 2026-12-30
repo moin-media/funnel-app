@@ -13,7 +13,7 @@ async function api(n: Nutzer | string | null, weg: string, e: unknown = {}): Pro
   const r = await fetch(`${APP}/api/${weg}`, { method: "POST", headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(e) });
   return { status: r.status, d: await r.json() };
 }
-const neuesUnternehmen = async (name: string) => { const n = await neuerNutzer(name); await api(n, "unternehmer", { ja: true }); return n; };
+const neuesUnternehmen = async (name: string) => { const n = await neuerNutzer(name); await api(n, "unternehmer", { ja: true, bedingungen: true }); return n; };
 async function mcp(token: string) {
   const c = new Client({ name: "test", version: "1" });
   await c.connect(new StreamableHTTPClientTransport(new URL(`${APP}/mcp`), { requestInit: { headers: { authorization: `Bearer ${token}` } } }));
@@ -38,7 +38,7 @@ async function abo(betrieb: string, status = "active") {
 }
 
 const [anna, ben] = await Promise.all([neuerNutzer("anna"), neuerNutzer("ben")]);
-await Promise.all([anna, ben].map((n) => api(n, "unternehmer", { ja: true })));
+await Promise.all([anna, ben].map((n) => api(n, "unternehmer", { ja: true, bedingungen: true })));
 const [A, B] = await Promise.all([betriebVon(anna), betriebVon(ben)]);
 let ki: { token: string }, m: Awaited<ReturnType<typeof mcp>>, konto = "", bild = "";
 const inTagen = (n: number) => new Date(Date.now() + n * 86400e3).toISOString().slice(0, 10);
@@ -63,12 +63,18 @@ Deno.test("Nur für Unternehmen: ohne Bestätigung geht es nicht weiter", async 
   await pia.db.auth.updateUser({ data: { unternehmer: "2020-01-01" } });
   gleich((await api(pia, "stand")).d.unternehmer, false, "selbst eintragen zählt nicht");
   gleich((await api(pia, "unternehmer", {})).status, 400, "Häkchen fehlt");
-  gleich((await api(pia, "unternehmer", { ja: true })).status, 200, "bestätigen");
+  gleich((await api(pia, "unternehmer", { ja: true })).status, 400, "Zustimmung zu den Nutzungsbedingungen fehlt");
+  gleich((await api(pia, "unternehmer", { ja: true, bedingungen: true })).status, 200, "bestätigen");
   gleich((await api(pia, "stand")).d.unternehmer, true, "gemerkt");
   const erst = (await admin.auth.admin.getUserById(pia.id)).data.user!.app_metadata;
   wahr(Date.now() - Date.parse(erst.unternehmer) < 60_000 && erst.provider === "email", "Zeitpunkt gespeichert, Rest bleibt");
-  await api(pia, "unternehmer", { ja: true });
+  wahr(/^\d{4}-\d\d-\d\d$/.test(erst.bedingungen.fassung) && Date.now() - Date.parse(erst.bedingungen.am) < 60_000, "Fassung und Zeitpunkt der Zustimmung gespeichert");
+  await api(pia, "unternehmer", { ja: true, bedingungen: true });
   gleich((await admin.auth.admin.getUserById(pia.id)).data.user!.app_metadata.unternehmer, erst.unternehmer, "der erste Zeitpunkt bleibt");
+  await admin.auth.admin.updateUserById(pia.id, { app_metadata: { bedingungen: null } });
+  gleich([(await api(pia, "stand")).d.unternehmer, (await api(pia, "verbinden", { betrieb: P, anbieter: "meta" })).status], [false, 403], "wer vor den Nutzungsbedingungen bestätigt hat, wird noch einmal gefragt");
+  await api(pia, "unternehmer", { ja: true, bedingungen: true });
+  gleich((await admin.auth.admin.getUserById(pia.id)).data.user!.app_metadata.unternehmer, erst.unternehmer, "die alte Bestätigung bleibt dabei stehen");
   gleich((await api(pia, "verbinden", { betrieb: P, anbieter: "meta" })).status, 200, "jetzt geht es");
 });
 

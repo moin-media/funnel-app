@@ -1,6 +1,6 @@
 // Einstellungen eines Workspace: Name, Team, Abo, Budget-Warnung, Verlauf, Löschen
 import { kopfzeile, zeileAuf, zeileLink } from "../bausteine.ts";
-import { D, neu, S } from "../stand.ts";
+import { D, neu, S, WEBSITE } from "../stand.ts";
 import { Fehler, type Protokoll, type Seite } from "../typen.ts";
 import { $, formular, geld, h, icon, klick, melden, tag, wann, wert } from "../werkzeug.ts";
 
@@ -56,8 +56,8 @@ export function seitePreise(): Seite {
     html: h`${kopfzeile(S.abo.laeuft ? "Dein Abo läuft" : "Anzeigen mit deiner KI", ["/einstellungen", "Einstellungen"])}
 ${bezahlt && !S.abo.laeuft && h`<p class="hinweis"><span>Danke! Die Zahlung wird gerade bestätigt.</span><button class="knopf knopf--klein" id="nachsehen">Aktualisieren</button></p>`}
 ${S.abo.rueckstand && h`<p class="ergebnis schlecht"><b>Zahlung offen</b>Die letzte Abbuchung hat nicht geklappt. ${S.abo.laeuft ? "Noch läuft alles weiter." : "Bis sie da ist, kannst du nichts freigeben."} ${S.inhaber ? "Bitte prüf deine Zahlungsart." : "Bitte sag dem Inhaber Bescheid."}</p>`}
-<section class="plan"><p class="preis">15 €<small>im Monat für „${S.betrieb.name}“, zuzüglich Mehrwertsteuer. Nur für Unternehmen und Selbstständige.</small></p><ul>${punkte.map((p) => h`<li>${icon("haken")}${p}</li>`)}</ul>
-${S.abo.laeuft ? h`${S.abo.endet && h`<p class="aktuell">Läuft noch bis ${tag(S.abo.endet, true)}</p>`}${S.inhaber && h`<button class="knopf knopf--hell knopf--gross" id="verwalten">Rechnungen und Kündigen</button>`}` : S.abo.rueckstand ? S.inhaber && h`<button class="knopf knopf--hell knopf--gross" id="verwalten">Zahlungsart prüfen</button>` : S.stand.abo ? S.inhaber ? h`<form id="bezahlen" class="bestaetigen"><label><input type="checkbox" name="ja" value="1" required><span>Ich schließe das Abo für mein Unternehmen oder meine selbstständige Arbeit ab.</span></label><button class="knopf knopf--hell knopf--gross">Abo starten</button></form>` : h`<p class="aktuell">Das Abo kann nur der Inhaber starten: ${S.mitglieder.find((m) => m.rolle === "inhaber")?.email}</p>` : h`<p class="aktuell">Startet bald</p>`}</section>
+<section class="plan"><p class="preis">15 €<small>im Monat für „${S.betrieb.name}“, zuzüglich Mehrwertsteuer. Nur für Unternehmen und Selbstständige in Deutschland.</small></p><ul>${punkte.map((p) => h`<li>${icon("haken")}${p}</li>`)}</ul>
+${S.abo.laeuft ? h`${S.abo.endet && h`<p class="aktuell">Läuft noch bis ${tag(S.abo.endet, true)}</p>`}${S.inhaber && h`<button class="knopf knopf--hell knopf--gross" id="verwalten">Rechnungen und Kündigen</button>`}` : S.abo.rueckstand ? S.inhaber && h`<button class="knopf knopf--hell knopf--gross" id="verwalten">Zahlungsart prüfen</button>` : S.stand.abo ? S.inhaber ? h`<form id="bezahlen" class="bestaetigen"><label><input type="checkbox" name="ja" value="1" required><span>Ich schließe das Abo für mein Unternehmen oder meine selbstständige Arbeit mit Sitz in Deutschland ab. Es gelten die <a href="${WEBSITE}/nutzungsbedingungen" target="_blank" rel="noopener">Nutzungsbedingungen</a>.</span></label><button class="knopf knopf--hell knopf--gross">Abo starten</button></form>` : h`<p class="aktuell">Das Abo kann nur der Inhaber starten: ${S.mitglieder.find((m) => m.rolle === "inhaber")?.email}</p>` : h`<p class="aktuell">Startet bald</p>`}</section>
 <p class="klein">Monatlich kündbar zum Ende des bezahlten Monats, bis dahin läuft alles weiter. Verbinden, Berichte und Team bleiben kostenlos, in beliebig vielen Workspaces. Dein Werbebudget zahlst du direkt an Meta oder Google.</p>
 ${S.abo.kunde && !S.abo.laeuft && !S.abo.rueckstand && S.inhaber && h`<p class="klein"><button class="textknopf" id="verwalten">Bisherige Rechnungen ansehen</button></p>`}`,
     nach() {

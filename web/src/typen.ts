@@ -51,7 +51,7 @@ export interface Bericht { zeit: { von: string; bis: string }; zeilen: (Zahlen &
 /** Antworten der Schnittstelle: Weg -> [Eingabe, Antwort] */
 export interface Schnittstelle {
   "stand": [Record<string, never>, Stand["stand"]];
-  "unternehmer": [{ ja: boolean }, unknown];
+  "unternehmer": [{ ja: boolean; bedingungen: boolean }, unknown];
   "freigabe": [{ id: string; ja: boolean; trotzdem?: boolean }, { status: string; meldung: string }];
   "zahlen": [{ konto: string; zeitraum: string }, Bericht];
   "seite": [{ freigabe: string }, { name: string; follower: number | null; bild: string | null }];

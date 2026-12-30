@@ -14,15 +14,21 @@ const KIS = [
 ];
 const kiName = (name: string) => KIS.find((k) => k.erkennt.test(name))?.name ?? name;
 
+const ERLAUBEN = "Anzeigen erlauben";
 type Lage = { text: string; art: "gut" | "wartet" | "schlecht"; knopf?: string };
 function lage(v: Verbindung): Lage {
   const tage = v.laeuft_ab ? Math.ceil((Date.parse(v.laeuft_ab) - Date.now()) / 864e5) : 99;
   if (v.status === "erneuern" || tage <= 0) return { text: "Abgelaufen", art: "schlecht", knopf: "Neu verbinden" };
   // Meta verlangt alle 60 Tage eine neue Bestätigung
   if (tage <= 10) return { text: `Läuft am ${tag(v.laeuft_ab!)} ab`, art: "wartet", knopf: "Verlängern" };
-  if (S.abo.laeuft && !v.schreiben) return { text: "Darf nur lesen", art: "wartet", knopf: "Anzeigen erlauben" };
+  if (S.abo.laeuft && !v.schreiben) return { text: "Darf nur lesen", art: "wartet", knopf: ERLAUBEN };
   return { text: "Verbunden", art: "gut" };
 }
+
+/** Was der Knopf zur Lage anfragt. Nur mit Schreibrechten fragt Facebook nach Seiten, nie nach Werbekonten. */
+const knopfZu = (v: Verbindung, l: Lage, klasse = "knopf") => h`<button class="${klasse}" data-verbinden="${v.anbieter}" ${wenn(l.knopf === ERLAUBEN, "data-schreiben")}>${l.knopf}</button>`;
+const seitenHinweis = (v: Verbindung, l: Lage) => v.anbieter === "meta" && l.knopf === ERLAUBEN
+  && "Beim Klick fragt Facebook nach deinen Seiten. Wähl die aus, in deren Namen deine Anzeigen laufen sollen. An deinen Werbekonten ändert das nichts.";
 
 // ---------------------------------------------------------------- Auswahl
 
@@ -56,7 +62,7 @@ export function seiteKonten(): Seite | string {
   if (!S.verbindungen.length) return "/verbinden";
   return frage(S.kis.length ? "" : "Schritt 1 von 2", S.betriebe.length > 1 ? `Welche Werbekonten gehören zu „${S.betrieb.name}“?` : "Welche Werbekonten soll deine KI sehen?",
     S.konten.length ? kontenWahl(S.konten, eingerichtet() ? "Speichern" : "Weiter") : h`<p class="ein">Wir haben noch kein Werbekonto gefunden.</p>`,
-    h`Ein Werbekonto fehlt? <a href="/verbinden">Verbinde es noch einmal</a> und wähl es dort mit aus.`, eingerichtet() ? START : ["/verbinden", "Zurück"]);
+    h`Ein Werbekonto fehlt? Prüf, ob du dort Zugriff darauf hast, und <a href="/verbinden">verbinde dich noch einmal</a>.`, eingerichtet() ? START : ["/verbinden", "Zurück"]);
 }
 
 export const seiteKi = (): Seite => frage(S.kis.length || !geht() ? "" : "Schritt 2 von 2", "Welche KI nutzt du?", h`<ul class="wahlen">${KIS.map(wahlKi)}</ul>`,
@@ -74,8 +80,8 @@ function naechsterSchritt(): string | undefined {
 
 const kontoZeile = (v: Verbindung) => {
   const l = lage(v), k = S.konten.filter((x) => x.verbindung_id === v.id);
-  return zeileAuf(NETZ[v.anbieter], h`<small class="lage ${l.art}">${l.text}</small>`, h`${l.knopf && h`<button class="knopf" data-verbinden="${v.anbieter}">${l.knopf}</button>`}
-${k.length > 0 && h`<p>Diese Werbekonten sieht deine KI:</p>${kontenWahl(k, "Speichern")}`}<button class="textknopf" data-trennen="${v.id}">Verbindung trennen</button>`, l.art === "schlecht");
+  return zeileAuf(NETZ[v.anbieter], h`<small class="lage ${l.art}">${l.text}</small>`, h`${l.knopf && h`${seitenHinweis(v, l) && h`<p>${seitenHinweis(v, l)}</p>`}${knopfZu(v, l)}`}
+${k.length > 0 && h`<p>Diese Werbekonten sieht deine KI:</p>${kontenWahl(k, "Speichern")}`}${v.anbieter === "meta" && v.schreiben && S.abo.laeuft && !l.knopf && h`<p>Fehlt eine Facebook-Seite für deine Anzeigen? Klick bei Facebook auf „Einstellungen bearbeiten“. <button class="textknopf" data-verbinden="meta">Seiten ändern</button></p>`}<button class="textknopf" data-trennen="${v.id}">Verbindung trennen</button>`, l.art === "schlecht");
 };
 const kiZeile = (k: { id: string; name: string }) => zeileAuf(kiName(k.name), h`<small class="lage gut">Verbunden</small>`, h`<p>${kiName(k.name)} liest die ausgewählten Werbekonten aus all deinen Workspaces.</p><button class="textknopf" data-ki="${k.id}">Verbindung trennen</button>`);
 
@@ -94,7 +100,7 @@ export function seiteStart(): Seite | string {
   return {
     titel: "Verbunden",
     html: h`${kopfzeile(problem ? (lage(problem).art === "schlecht" ? "Bitte einmal neu verbinden" : "Fast alles bereit") : "Alles verbunden")}
-${problem ? h`<p class="ein">${NETZ[problem.anbieter]}: ${lage(problem).text}.</p><button class="knopf knopf--gross" data-verbinden="${problem.anbieter}">${lage(problem).knopf}</button>` : h`<p class="ein">Frag deine KI zum Beispiel: „${PROBE}“</p>${k?.frage ? h`<a class="knopf knopf--gross" href="${k.frage}${encodeURIComponent(PROBE)}" target="_blank" rel="noopener">${k.name} fragen</a>` : kopierfeld(PROBE)}`}
+${problem ? h`<p class="ein">${NETZ[problem.anbieter]}: ${lage(problem).text}. ${seitenHinweis(problem, lage(problem))}</p>${knopfZu(problem, lage(problem), "knopf knopf--gross")}` : h`<p class="ein">Frag deine KI zum Beispiel: „${PROBE}“</p>${k?.frage ? h`<a class="knopf knopf--gross" href="${k.frage}${encodeURIComponent(PROBE)}" target="_blank" rel="noopener">${k.name} fragen</a>` : kopierfeld(PROBE)}`}
 ${wartet.length > 0 && h`<ul class="liste wartet">${wartet.map((f) => h`<li><a href="/freigabe/${f.id}"><b>${f.titel}</b><small class="lage wartet">Wartet auf dich</small>${icon("pfeil")}</a></li>`)}</ul>`}
 ${verbindungen()}
 ${!S.abo.laeuft && h`<p class="klein">Lesen ist kostenlos. Soll deine KI auch Anzeigen für dich vorbereiten? <a href="/preise">Das geht im Abo</a>.</p>`}`,

@@ -61,7 +61,9 @@ document.addEventListener("click", (e) => {
   if (v) return void tun(v, async () => {
     // Im Team soll jeder wissen, wem er sein Konto gibt
     if (S.mitglieder.length > 1 && !confirm(`Dein Konto wird mit „${S.betrieb.name}“ verbunden. Alle ${S.mitglieder.length} Personen im Team sehen dann die Zahlen und können Anzeigen freigeben. Weiter?`)) return;
-    location.href = (await D.api("verbinden", { betrieb: S.betrieb.id, anbieter: v.dataset.verbinden!, schreiben: S.abo.laeuft })).url;
+    // Erst einmal nur lesen: So fragt Facebook keine Auswahl ab, die Werbekonten wählt man allein hier. Seiten kommen mit „Anzeigen erlauben“ dazu.
+    const anbieter = v.dataset.verbinden!, schreiben = S.abo.laeuft && ("schreiben" in v.dataset || S.verbindungen.some((x) => x.anbieter === anbieter && x.schreiben));
+    location.href = (await D.api("verbinden", { betrieb: S.betrieb.id, anbieter, schreiben })).url;
   });
 
   const l = ziel.closest<HTMLElement>("[data-einladung]");

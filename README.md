@@ -15,6 +15,13 @@ dafür kein Werkzeug.
 | Übertragen | Anzeigen anlegen, pausieren, Budget ändern, jeweils nach Freigabe, im Abo (15 € im Monat je Workspace) |
 | Werbeplattformen | Facebook und Instagram, Google Ads (vor dem Start prüfen beide die App). LinkedIn Ads ist geplant |
 
+## Rückfragen in der KI
+
+Jedes Werkzeug sagt der KI, ob es nur liest (`readOnlyHint`). Lesen kann dann ohne Rückfrage laufen, Bilder und Vorschläge gelten als
+Schreiben. Ob wirklich gefragt wird, stellt jede Person in ihrem Programm ein, der Server kann das nicht vorgeben. Wie das in Claude
+geht, steht in der App unter `/hilfe/nachfragen` und für die KI in der Anleitung `nachfragen`. Die Freigabe in funnel bleibt davon
+unberührt.
+
 ## Bilder
 
 Die KI macht die Anzeigenbilder selbst, niemand muss etwas hochladen:

@@ -32,6 +32,8 @@ const antworten = (i: Inhalt): Antwort => ({ content: typeof i === "string" ? [{
 function bauen(p: Person, ki: string): McpServer {
   const s = new McpServer({ name: "funnel", title: "funnel", version: "1.0.0", websiteUrl: APP_URL }, { instructions: GRUNDREGELN });
 
+  // Claude und ChatGPT richten sich nach readOnlyHint: Lesen darf ohne Rückfrage laufen, alles andere gilt als Schreiben.
+  // Die Voreinstellung selbst legt das Programm der Person fest, der Server kann sie nicht setzen.
   /** Fehler als verständlichen Text zurückgeben, Unerwartetes nur ins Log */
   const werkzeug = <T extends z.ZodRawShape>(name: string, title: string, description: string, inputSchema: T, art: "lesen" | "vorschlagen" | "zeichnen", tun: (e: z.infer<z.ZodObject<T>>) => Promise<Inhalt>, _meta?: Record<string, unknown>) => {
     const annotations = { title, readOnlyHint: art === "lesen", destructiveHint: false, idempotentHint: art === "lesen", openWorldHint: art === "vorschlagen" };
@@ -94,7 +96,7 @@ function bauen(p: Person, ki: string): McpServer {
     return zeilen.join("\n");
   });
 
-  werkzeug("anleitung", "Anleitung", "Bewährtes Vorgehen von funnel. Vor dem Schreiben von Anzeigen, Seiten oder Auswertungen das passende Thema lesen: erste_anzeige (der ganze Weg), anzeigen_bauen (Texte, Suchbegriffe), bilder_gestalten (Anzeigenbilder selbst entwerfen), seite_zur_anzeige, wochencheck.",
+  werkzeug("anleitung", "Anleitung", "Bewährtes Vorgehen von funnel. Vor dem Schreiben von Anzeigen, Seiten oder Auswertungen das passende Thema lesen: erste_anzeige (der ganze Weg), anzeigen_bauen (Texte, Suchbegriffe), bilder_gestalten (Anzeigenbilder selbst entwerfen), seite_zur_anzeige, wochencheck, nachfragen (wenn das Programm zu oft um Erlaubnis fragt).",
     { thema: z.enum(Object.keys(THEMEN) as [keyof typeof THEMEN]) }, "lesen", (e) => Promise.resolve(THEMEN[e.thema]));
 
   werkzeug("bericht", "Bericht lesen", "Zahlen eines Werbekontos: ausgegebenes Geld, wie oft gezeigt, Klicks, Anfragen und Käufe, dazu der Vergleich mit dem Zeitraum davor.", {

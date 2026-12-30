@@ -15,6 +15,18 @@ dafür kein Werkzeug.
 | Übertragen | Anzeigen anlegen, pausieren, Budget ändern, jeweils nach Freigabe, im Abo (15 € im Monat je Workspace) |
 | Werbeplattformen | Facebook und Instagram, Google Ads (vor dem Start prüfen beide die App). LinkedIn Ads ist geplant |
 
+## Bilder
+
+Die KI macht die Anzeigenbilder selbst, niemand muss etwas hochladen:
+
+- `bild_gestalten`: Die KI schreibt ein SVG, der Server zeichnet daraus ein JPEG und zeigt ihr das Ergebnis. Dafür läuft
+  [resvg](https://github.com/thx/resvg-js) direkt in der Funktion, ohne fremden Dienst.
+- `bild_holen`: übernimmt ein fertiges Bild von einer https-Adresse (Bilddienst, Webseite) oder als Datei aus ChatGPT
+  (`openai/fileParams`). Es wird neu aufgebaut und verkleinert, versteckte Daten wie Ortsangaben fallen weg.
+
+SVG wird nur mit Elementen von einer festen Liste neu zusammengesetzt, ohne Skripte, Stilblöcke und fremde Verweise. Bildadressen
+müssen öffentlich sein, jede Weiterleitung wird neu geprüft. Fremder Code und Schriften: [fremd/LIZENZEN.md](supabase/functions/_geteilt/bild/fremd/LIZENZEN.md).
+
 ## Aufbau
 
 | Pfad | Inhalt |
@@ -105,7 +117,7 @@ cp supabase/tests/lokal.env supabase/functions/.env && supabase start
 docker build -t funnel . && docker run -d -p 8095:80 --network supabase_network_funnel -e SUPABASE_URL=http://supabase_kong_funnel:8000 -e SUPABASE_URL_BROWSER=http://127.0.0.1:54321 -e SUPABASE_PUBLISHABLE_KEY=<publishable key aus "supabase status"> funnel
 ```
 ```bash
-cd supabase/tests && (deno run -A nachbau.ts &) && deno test -A
+cd supabase/tests && (deno run -A nachbau.ts &) && deno test -A --no-check
 ```
 
 Die App ist dann unter http://127.0.0.1:8095 offen, die Anmelde-Codes stehen unter http://127.0.0.1:54324.

@@ -8,8 +8,8 @@ export function seiteBilder(): Seite {
   return {
     titel: "Bilder", breit: true,
     html: h`${kopfzeile("Bilder", ["/", "Start"], h`<label class="knopf">${icon("plus")}Hochladen<input type="file" id="datei" accept="image/jpeg,image/png,image/webp,image/heic" multiple class="nur-vorlesen"></label>`)}
-<p class="ein">Daraus baut deine KI Anzeigen. Am besten wirken echte Fotos vom Handy, hochkant und bei Tageslicht.</p>
-${S.bilder.length ? h`<ul class="bilder">${S.bilder.map((b) => h`<li><img data-bild="${b.id}" alt="${b.name}" width="${b.breite}" height="${b.hoehe}" loading="lazy"><span>${b.name}</span><button class="rund" data-weg="${b.id}" aria-label="${b.name} löschen">${icon("weg")}</button></li>`)}</ul>` : h`<p class="leer">Noch keine Bilder da.</p>`}`,
+<p class="ein">Deine KI gestaltet die Bilder und legt sie selbst hier ab. Du musst nichts hochladen, kannst aber eigene Fotos dazugeben.</p>
+${S.bilder.length ? h`<ul class="bilder">${S.bilder.map((b) => h`<li><img data-bild="${b.id}" alt="${b.name}" width="${b.breite}" height="${b.hoehe}" loading="lazy"><span>${b.name}</span><button class="rund" data-weg="${b.id}" aria-label="${b.name} löschen">${icon("weg")}</button></li>`)}</ul>` : h`<p class="leer">Noch keine Bilder da. Bitte deine KI: „Mach mir Bilder für meine Anzeige.“</p>`}`,
     async nach() {
       const wahl = $<HTMLInputElement>("#datei");
       wahl.onchange = () => void tun(wahl.closest("label"), async () => {

@@ -15,7 +15,7 @@ export const zeileAuf = (titel: string, stand: unknown, inhalt: unknown, offen =
 const menue = () => h`<details class="menue"><summary aria-label="Menü, Workspace ${S.betrieb.name}"><span>${S.betrieb.name}</span>${icon("auf")}</summary><div class="menue__blatt">
 ${S.betriebe.map((b) => h`<button data-workspace="${b.id}" ${wenn(b.id === S.betrieb.id, 'aria-current="true"')}><span>${b.name}</span>${b.id === S.betrieb.id && icon("haken")}</button>`)}
 <a href="/neu">${icon("plus")}Neuer Workspace</a><hr>
-<a href="/einstellungen">Einstellungen</a><button data-abmelden>Abmelden<small>${S.nutzer.email}</small></button></div></details>`;
+<a href="/werbekonten">Werbekonten</a><a href="/einstellungen">Einstellungen</a><button data-abmelden>Abmelden<small>${S.nutzer.email}</small></button></div></details>`;
 
 /** Seite mit Kopf und Fuß */
 export const rahmen = (inhalt: Fertig, breit = false) => h`<header class="oben"><a class="marke" href="/" aria-label="funnel, Start">${logo}</a>${menue()}</header>

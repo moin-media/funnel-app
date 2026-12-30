@@ -45,11 +45,16 @@ export interface Stand {
   stand: { meta: boolean; google: boolean; abo: boolean; unternehmer?: boolean };
 }
 
+export interface Zahlen { ausgaben_cent: number; gezeigt: number; klicks: number; anfragen: number }
+export interface Bericht { zeit: { von: string; bis: string }; zeilen: (Zahlen & { id: string; name: string })[]; summe: Zahlen; vorher: Zahlen }
+
 /** Antworten der Schnittstelle: Weg -> [Eingabe, Antwort] */
 export interface Schnittstelle {
   "stand": [Record<string, never>, Stand["stand"]];
   "unternehmer": [{ ja: boolean }, unknown];
   "freigabe": [{ id: string; ja: boolean; trotzdem?: boolean }, { status: string; meldung: string }];
+  "zahlen": [{ konto: string; zeitraum: string }, Bericht];
+  "seite": [{ freigabe: string }, { name: string; follower: number | null; bild: string | null }];
   "verbinden": [{ betrieb: string; anbieter: string; schreiben: boolean }, { url: string }];
   "verbinden/abschliessen": [{ anbieter: string; code: string; zustand: string }, { betrieb: string }];
   "trennen": [{ verbindung: string }, unknown];

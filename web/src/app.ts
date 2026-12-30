@@ -10,13 +10,14 @@ import { seite404, seiteAnmelden, seiteBald, seiteLoeschung } from "./seiten/ohn
 import { seiteEinladung, seiteKi, seiteKonten, seiteNeu, seitePlattform, seiteStart } from "./seiten/start.ts";
 import { seiteUnternehmer } from "./seiten/unternehmer.ts";
 import { seiteErlauben, seiteVerbunden } from "./seiten/verbinden.ts";
+import { seiteZahlen } from "./seiten/zahlen.ts";
 import { $, $$, h, kopieren, melden, tun, wert } from "./werkzeug.ts";
 
 /** Eine Seite oder die Adresse, unter der es stattdessen weitergeht */
 const WEGE: [RegExp, (teil?: string) => Seite | string][] = [
   // Jeder Schritt beim Einrichten hat seine eigene Adresse: Neuladen bleibt dort, Zurück geht einen Schritt zurück
   [/^verbinden$/, seitePlattform], [/^werbekonten$/, seiteKonten], [/^ki$/, seiteKi], [/^einladung$/, seiteEinladung],
-  [/^$/, seiteStart], [/^neu$/, seiteNeu], [/^freigabe\/([\w-]+)$/, seiteFreigabe], [/^bilder$/, seiteBilder],
+  [/^$/, seiteStart], [/^neu$/, seiteNeu], [/^freigabe\/([\w-]+)$/, seiteFreigabe], [/^bilder$/, seiteBilder], [/^zahlen$/, seiteZahlen],
   [/^einstellungen$/, seiteEinstellungen], [/^team$/, seiteTeam], [/^preise$/, seitePreise],
   [/^verlauf$/, seiteVerlauf], [/^loeschen$/, seiteLoeschen], [/^hilfe\/(\w+)$/, seiteHilfe], [/^erlauben$/, seiteErlauben],
 ];
@@ -60,7 +61,9 @@ document.addEventListener("click", (e) => {
   if (v) return void tun(v, async () => {
     // Im Team soll jeder wissen, wem er sein Konto gibt
     if (S.mitglieder.length > 1 && !confirm(`Dein Konto wird mit „${S.betrieb.name}“ verbunden. Alle ${S.mitglieder.length} Personen im Team sehen dann die Zahlen und können Anzeigen freigeben. Weiter?`)) return;
-    location.href = (await D.api("verbinden", { betrieb: S.betrieb.id, anbieter: v.dataset.verbinden!, schreiben: S.abo.laeuft })).url;
+    // Erst einmal nur lesen: So fragt Facebook keine Auswahl ab, die Werbekonten wählt man allein hier. Seiten kommen mit „Anzeigen erlauben“ dazu.
+    const anbieter = v.dataset.verbinden!, schreiben = S.abo.laeuft && ("schreiben" in v.dataset || S.verbindungen.some((x) => x.anbieter === anbieter && x.schreiben));
+    location.href = (await D.api("verbinden", { betrieb: S.betrieb.id, anbieter, schreiben })).url;
   });
 
   const l = ziel.closest<HTMLElement>("[data-einladung]");

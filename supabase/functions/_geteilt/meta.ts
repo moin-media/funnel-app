@@ -158,6 +158,20 @@ export const meta: Netz = {
   },
 };
 
+/** Name, Bild und Follower der Facebook-Seite, frisch von Meta. Das Bild kommt als Daten mit, damit der Browser nichts von Facebook laden muss. */
+export async function seitenprofil(z: Zugang, id: string): Promise<{ name: string; follower: number | null; bild: string | null }> {
+  if (!/^\d{1,30}$/.test(id)) throw new Hinweis("Diese Seite gibt es nicht.");
+  const d = await graph("GET", id, z, { fields: "name,followers_count,picture.type(large){url}" });
+  return { name: String(d.name ?? ""), follower: typeof d.followers_count === "number" ? d.followers_count : null, bild: await bildHolen(d.picture?.data?.url).catch(() => null) };
+}
+async function bildHolen(url: unknown): Promise<string | null> {
+  if (typeof url !== "string") return null;
+  const r = await holen(url), typ = r.headers.get("content-type")?.split(";")[0] ?? "";
+  if (!r.ok || !["image/jpeg", "image/png", "image/webp"].includes(typ) || Number(r.headers.get("content-length") ?? 0) > 300_000) { await r.body?.cancel(); return null; }
+  const daten = new Uint8Array(await r.arrayBuffer());
+  return daten.length <= 300_000 ? `data:${typ};base64,${zuB64(daten)}` : null;
+}
+
 export async function ortSuchen(z: Zugang, name: string): Promise<{ name: string; schluessel: string }> {
   const d = await graph("GET", "search", z, { type: "adgeolocation", location_types: ["city"], q: name, limit: "15" });
   // deno-lint-ignore no-explicit-any

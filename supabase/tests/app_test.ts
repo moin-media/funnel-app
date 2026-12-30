@@ -107,6 +107,16 @@ Deno.test("KI verbinden und kostenlos lesen", async () => {
   wahr(v.fehler && v.text.includes("gehört zum Abo") && v.text.includes("/preise"), v.text);
 });
 
+Deno.test("Zahlen in der App: dieselben wie in der KI, nur für eigene und ausgewählte Konten", async () => {
+  const r = await api(anna, "zahlen", { konto, zeitraum: "letzte_7_tage" });
+  gleich([r.status, r.d.summe.ausgaben_cent, r.d.summe.anfragen, r.d.vorher.ausgaben_cent, r.d.zeilen[0].name], [200, 7000, 5, 6000, "Sommerfest"], JSON.stringify(r.d));
+  gleich((await api(anna, "zahlen", { konto, zeitraum: "immer" })).status, 400, "unbekannter Zeitraum");
+  gleich((await api(ben, "zahlen", { konto, zeitraum: "letzte_7_tage" })).status, 404, "Ben sieht Annas Zahlen nicht");
+  gleich((await api(ki.token, "zahlen", { konto, zeitraum: "letzte_7_tage" })).status, 403, "nicht für die KI");
+  const aus = (await anna.db.from("werbekonten").select("id").eq("aktiv", false)).data![0].id;
+  gleich((await api(anna, "zahlen", { konto: aus, zeitraum: "letzte_7_tage" })).status, 404, "nicht ausgewähltes Konto");
+});
+
 Deno.test("Die KI kommt nicht an die App-Schnittstelle, die App nicht als KI durch", async () => {
   for (const w of ["stand", "freigabe", "verbinden", "trennen", "betrieb/loeschen", "abo/bezahlen", "unternehmer"]) gleich((await api(ki.token, w, { id: konto, ja: true, betrieb: A })).status, 403, w);
   const r = await fetch(`${APP}/mcp`, { method: "POST", headers: { authorization: `Bearer ${anna.token}`, "content-type": "application/json" }, body: "{}" });
@@ -150,6 +160,9 @@ Deno.test("Anzeige vorschlagen: nichts passiert, bis ein Mensch freigibt", async
   gleich((await stand()).meta.length, vorher, "im Werbekonto ist nichts passiert");
   const id = r.text.match(/freigabe\/([0-9a-f-]{36})/)![1];
   gleich((await api(ben, "freigabe", { id, ja: true })).status, 404, "Ben kann nicht freigeben");
+  const s1 = await api(anna, "seite", { freigabe: id });
+  gleich([s1.status, s1.d.name, s1.d.follower, s1.d.bild?.startsWith("data:image/png;base64,")], [200, "Hundeschule Pfotenglück", 1240, true], "Seitenprofil: " + JSON.stringify(s1.d));
+  gleich((await api(ben, "seite", { freigabe: id })).status, 404, "Ben sieht die Seite nicht");
   // zehnmal gleichzeitig geklickt: genau eine Kampagne
   const klicks = await Promise.all(Array.from({ length: 10 }, () => api(anna, "freigabe", { id, ja: true })));
   gleich(klicks.filter((k) => k.d.status === "erledigt").length, 1, "nur ein Klick zählt: " + JSON.stringify(klicks[0].d));

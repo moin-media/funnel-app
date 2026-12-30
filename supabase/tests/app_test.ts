@@ -99,7 +99,7 @@ Deno.test("KI verbinden und kostenlos lesen", async () => {
   ki = await kiAnmelden(anna); m = await mcp(ki.token);
   const { tools } = await m.c.listTools();
   gleich(tools.filter((t) => t.annotations?.readOnlyHint).map((t) => t.name), ["ueberblick", "anleitung", "bericht", "kampagnen", "bilder", "freigaben"], "Lesewerkzeuge");
-  gleich(tools.filter((t) => !t.annotations?.readOnlyHint).map((t) => t.name), ["meta_anzeige_vorschlagen", "google_anzeige_vorschlagen", "aenderung_vorschlagen"], "Schreibwerkzeuge");
+  gleich(tools.filter((t) => !t.annotations?.readOnlyHint).map((t) => t.name), ["bild_gestalten", "bild_holen", "meta_anzeige_vorschlagen", "google_anzeige_vorschlagen", "aenderung_vorschlagen"], "Schreibwerkzeuge");
   wahr(tools.every((t) => t.annotations?.title && t.description), "Titel und Beschreibung");
   wahr(m.c.getInstructions()?.includes("Rede einfach"), "Grundregeln kommen an");
   gleich((await m.c.listPrompts()).prompts.length, 2, "Vorlagen");
@@ -153,6 +153,37 @@ Deno.test("Abo: bezahlen, freischalten, Schreibrechte holen", async () => {
 });
 
 const entwurf = () => ({ titel: "Welpenkurs Februar", ziel_url: "https://www.beispiel.de/kurs", tagesbudget_euro: 10, ende: inTagen(14), sonderthema: false, ort: "Hamburg", umkreis_km: 20, auftraggeber: "Pfotenglück", anzeigen: [{ bild, text: "Sechs Samstage in kleiner Gruppe.", ueberschrift: "Welpenkurs in Harburg" }] });
+
+Deno.test("Die KI gestaltet ein Bild und schlägt damit eine Anzeige vor, niemand lädt etwas hoch", async () => {
+  const svg = '<svg viewBox="0 0 1080 1350"><rect width="1080" height="1350" fill="#ffb938"/><text x="80" y="300" data-breite="900" font-family="Anton" font-size="150">Welpenkurs in Harburg</text></svg>';
+  const zahl = async () => (await anna.db.from("bilder").select("id")).data!.length, vorher = await zahl();
+  const ruf = async (e: Record<string, unknown>) => await m.c.callTool({ name: "bild_gestalten", arguments: { name: "Welpenkurs gelb", svg, ...e } }) as { content: { type: string; text: string; data: string; mimeType: string }[]; isError?: boolean };
+  const probe = await ruf({ nur_ansehen: true });
+  gleich([probe.isError ?? false, probe.content[1]?.type, probe.content[1]?.mimeType, probe.content[1]?.data.startsWith("/9j/")], [false, "image", "image/jpeg", true], "Probe: " + probe.content[0].text);
+  gleich(await zahl(), vorher, "Probe speichert nichts");
+  const id = (await ruf({})).content[0].text.match(/ID ([0-9a-f-]{36})/)![1];
+  const b = (await anna.db.from("bilder").select("*").eq("id", id).single()).data!;
+  gleich([b.betrieb_id, b.name, b.breite, b.hoehe, b.erstellt_von], [A, "Welpenkurs gelb", 1080, 1350, anna.id], "abgelegt");
+  const datei = new Uint8Array(await (await anna.db.storage.from("bilder").download(b.pfad)).data!.arrayBuffer());
+  gleich([datei[0], datei[1], datei.length > 10_000], [0xff, 0xd8, true], "echtes JPEG im Speicher");
+  wahr((await m.ruf("bilder")).text.includes(id), "in der Liste");
+  gleich((await anna.db.from("protokoll").select("text").eq("aktion", "bild")).data, [{ text: "Bild hinzugefügt: „Welpenkurs gelb“" }], "Verlauf");
+  // Foto wieder einsetzen: das eigene geht, ein fremdes nicht
+  const mitFoto = (f: string) => m.ruf("bild_gestalten", { name: "Mit Foto", nur_ansehen: true, svg: `<svg viewBox="0 0 1080 1350"><image href="foto:${f}" width="1080" height="1350"/></svg>` });
+  gleich((await mitFoto(id)).fehler, false, "eigenes Foto");
+  const fremd = (await admin.from("bilder").insert({ betrieb_id: B, pfad: `${B}/fremd.jpg`, name: "Bens Bild", breite: 1, hoehe: 1 }).select("id").single()).data!.id;
+  wahr((await mitFoto(fremd)).text.includes("gibt es in diesem Workspace nicht"), "fremdes Foto");
+  await admin.from("bilder").delete().eq("id", fremd);
+  for (const [e, wort] of [[{}, "kein Bild an"], [{ adresse: "https://127.0.0.1/a.png" }, "nicht öffentlich"], [{ datei: { download_url: "http://10.0.0.1/a", file_id: "f" } }, "https://"]] as const) {
+    const r = await m.ruf("bild_holen", { name: "Fremd", ...e }); wahr(r.fehler && r.text.includes(wort), r.text);
+  }
+  const holen = (await m.c.listTools()).tools.find((t) => t.name === "bild_holen")!;
+  gleich([holen._meta?.["openai/fileParams"], (holen.inputSchema.properties!.datei as { required: string[] }).required], [["datei"], ["download_url", "file_id"]], "ChatGPT übergibt Dateien");
+  const v = await m.ruf("meta_anzeige_vorschlagen", { ...entwurf(), titel: "Mit KI-Bild", anzeigen: [{ ...entwurf().anzeigen[0], bild: id }] });
+  wahr(!v.fehler && v.text.includes("noch nichts gestartet"), v.text);
+  await api(anna, "freigabe", { id: v.text.match(/freigabe\/([0-9a-f-]{36})/)![1], ja: false });
+  gleich((await stand()).meta.some((c: { name: string }) => c.name === "Mit KI-Bild"), false, "nichts im Werbekonto");
+});
 
 Deno.test("Anzeige vorschlagen: nichts passiert, bis ein Mensch freigibt", async () => {
   const datei = new Uint8Array(2000).fill(7), pfad = `${A}/kurs.jpg`;

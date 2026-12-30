@@ -45,7 +45,7 @@ export interface Stand {
   stand: { meta: boolean; google: boolean; abo: boolean; unternehmer?: boolean };
 }
 
-export interface Zahlen { ausgaben_cent: number; gezeigt: number; klicks: number; anfragen: number }
+export interface Zahlen { ausgaben_cent: number; gezeigt: number; klicks: number; anfragen: number; kaeufe?: number }
 export interface Bericht { zeit: { von: string; bis: string }; zeilen: (Zahlen & { id: string; name: string })[]; summe: Zahlen; vorher: Zahlen }
 
 /** Antworten der Schnittstelle: Weg -> [Eingabe, Antwort] */

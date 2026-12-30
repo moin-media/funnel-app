@@ -123,6 +123,8 @@ export const meta: Netz = {
         id: r[id], name: r[name] ?? k.name, ausgaben_cent: cent(r.spend), gezeigt: Number(r.impressions ?? 0), klicks: Number(r.inline_link_clicks ?? 0),
         // "lead" enthält Formulare auf Facebook und auf der eigenen Seite, dazu begonnene Nachrichten
         anfragen: (a("lead") || a("onsite_conversion.lead_grouped") + a("offsite_conversion.fb_pixel_lead")) + a("onsite_conversion.messaging_conversation_started_7d"),
+        // Dieselben Käufe stehen bei Meta unter mehreren Namen, deshalb nie zusammenzählen
+        kaeufe: a("omni_purchase") || a("purchase") || a("offsite_conversion.fb_pixel_purchase"),
       };
     }).sort((x, y) => y.ausgaben_cent - x.ausgaben_cent);
   },

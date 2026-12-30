@@ -139,7 +139,7 @@ export const google: Netz = {
       id: String(r.adGroupAd?.ad?.id ?? r.campaign?.id ?? r.customer?.id ?? k.externe_id),
       name: ebene === "konto" ? k.name : ebene === "kampagne" ? r.campaign.name : `${r.campaign?.name ?? ""}, Anzeige ${r.adGroupAd?.ad?.id}`,
       ausgaben_cent: Math.round(Number(r.metrics?.costMicros ?? 0) / MIKRO), gezeigt: Number(r.metrics?.impressions ?? 0),
-      klicks: Number(r.metrics?.clicks ?? 0), anfragen: Number(r.metrics?.conversions ?? 0),
+      klicks: Number(r.metrics?.clicks ?? 0), anfragen: Number(r.metrics?.conversions ?? 0), kaeufe: 0,
     })).filter((r) => r.gezeigt || r.ausgaben_cent).sort((a, b) => b.ausgaben_cent - a.ausgaben_cent);
   },
 

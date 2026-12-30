@@ -93,7 +93,7 @@ function bauen(p: Person, ki: string): McpServer {
   werkzeug("anleitung", "Anleitung", "Bewährtes Vorgehen von funnel. Vor dem Schreiben von Anzeigen, Seiten oder Auswertungen das passende Thema lesen: erste_anzeige (der ganze Weg), anzeigen_bauen (Texte, Bilder, Suchbegriffe), seite_zur_anzeige, wochencheck.",
     { thema: z.enum(Object.keys(THEMEN) as [keyof typeof THEMEN]) }, "lesen", (e) => Promise.resolve(THEMEN[e.thema]));
 
-  werkzeug("bericht", "Bericht lesen", "Zahlen eines Werbekontos: ausgegebenes Geld, wie oft gezeigt, Klicks und Anfragen, dazu der Vergleich mit dem Zeitraum davor.", {
+  werkzeug("bericht", "Bericht lesen", "Zahlen eines Werbekontos: ausgegebenes Geld, wie oft gezeigt, Klicks, Anfragen und Käufe, dazu der Vergleich mit dem Zeitraum davor.", {
     konto, zeitraum: z.enum(ZEITRAEUME).default("letzte_7_tage"), je: z.enum(["konto", "kampagne", "anzeige"]).default("kampagne"),
   }, "lesen", async (e) => {
     const k = await waehlen(e.konto);

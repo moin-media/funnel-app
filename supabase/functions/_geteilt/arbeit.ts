@@ -57,7 +57,7 @@ export function davor(z: Zeitraum): Zeitraum {
 }
 
 export interface Bericht { zeit: Zeitraum; zeilen: Zeile[]; summe: Omit<Zeile, "id" | "name">; vorher: Omit<Zeile, "id" | "name"> }
-const summe = (z: Zeile[]) => z.reduce((s, r) => ({ ausgaben_cent: s.ausgaben_cent + r.ausgaben_cent, gezeigt: s.gezeigt + r.gezeigt, klicks: s.klicks + r.klicks, anfragen: s.anfragen + r.anfragen }), { ausgaben_cent: 0, gezeigt: 0, klicks: 0, anfragen: 0 });
+const summe = (z: Zeile[]) => z.reduce((s, r) => ({ ausgaben_cent: s.ausgaben_cent + r.ausgaben_cent, gezeigt: s.gezeigt + r.gezeigt, klicks: s.klicks + r.klicks, anfragen: s.anfragen + r.anfragen, kaeufe: s.kaeufe + r.kaeufe }), { ausgaben_cent: 0, gezeigt: 0, klicks: 0, anfragen: 0, kaeufe: 0 });
 
 export async function bericht(k: Konto, ebene: Ebene, zeit: Zeitraum): Promise<Bericht> {
   return await mitZugang(k, async (z) => {
@@ -242,12 +242,12 @@ export async function trennen(verbindung: { id: string; betrieb_id: string; anbi
 
 export function berichtText(k: Konto, b: Bericht, ebene: Ebene): string {
   const z = (r: Omit<Zeile, "id" | "name">) =>
-    `${euro(r.ausgaben_cent, k.waehrung)} ausgegeben, ${zahl(r.gezeigt)}-mal gezeigt, ${zahl(r.klicks)} Klicks${r.klicks ? ` (${euro(Math.round(r.ausgaben_cent / r.klicks), k.waehrung)} je Klick)` : ""}, ${zahl(r.anfragen)} Anfragen${r.anfragen ? ` (${euro(Math.round(r.ausgaben_cent / r.anfragen), k.waehrung)} je Anfrage)` : ""}`;
+    `${euro(r.ausgaben_cent, k.waehrung)} ausgegeben, ${zahl(r.gezeigt)}-mal gezeigt, ${zahl(r.klicks)} Klicks${r.klicks ? ` (${euro(Math.round(r.ausgaben_cent / r.klicks), k.waehrung)} je Klick)` : ""}, ${zahl(r.anfragen)} Anfragen${r.anfragen ? ` (${euro(Math.round(r.ausgaben_cent / r.anfragen), k.waehrung)} je Anfrage)` : ""}${r.kaeufe ? `, ${zahl(r.kaeufe)} Käufe (${euro(Math.round(r.ausgaben_cent / r.kaeufe), k.waehrung)} je Kauf)` : ""}`;
   return [
     `Werbekonto: ${k.name} (${NETZE[k.anbieter].name}), ${datum(b.zeit.von)} bis ${datum(b.zeit.bis)}`,
     `Zusammen: ${z(b.summe)}`,
     `Zeitraum davor: ${z(b.vorher)}`,
     ...(ebene === "konto" ? [] : b.zeilen.length ? [`Je ${ebene === "kampagne" ? "Kampagne" : "Anzeige"}:`, ...b.zeilen.slice(0, 50).map((r) => `- ${r.name} [${r.id}]: ${z(r)}`)] : ["In diesem Zeitraum wurde nichts gezeigt."]),
-    k.anbieter === "meta" ? "Anfragen = Ergebnisse, die Meta als Kontakt, Formular oder Nachricht zählt." : "Anfragen = Conversions, die in Google Ads eingerichtet sind.",
+    k.anbieter === "meta" ? "Anfragen = Ergebnisse, die Meta als Kontakt, Formular oder Nachricht zählt. Käufe stehen extra dabei, wenn Meta welche gemessen hat." : "Anfragen = Conversions, die in Google Ads eingerichtet sind.",
   ].join("\n");
 }

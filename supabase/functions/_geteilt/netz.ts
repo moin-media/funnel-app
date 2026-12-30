@@ -4,7 +4,7 @@ import type { Konto, Zugang } from "./db.ts";
 
 export type Ebene = "konto" | "kampagne" | "anzeige";
 export interface Zeitraum { von: string; bis: string }
-export interface Zeile { id: string; name: string; ausgaben_cent: number; gezeigt: number; klicks: number; anfragen: number }
+export interface Zeile { id: string; name: string; ausgaben_cent: number; gezeigt: number; klicks: number; anfragen: number; kaeufe: number }
 export interface Kampagne { id: string; name: string; status: "laeuft" | "pausiert" | "beendet" | "in_pruefung" | "problem"; tagesbudget_cent: number | null; /** Für das Tageslimit: Tagesbudget oder umgelegtes Gesamtbudget. null = unbekannt */ pro_tag_cent: number | null; ende: string | null }
 export interface GefundenesKonto { externe_id: string; name: string; waehrung: string; verwaltung_id?: string }
 export interface GefundeneSeite { externe_id: string; name: string; instagram_id?: string }

@@ -49,7 +49,7 @@ Deno.serve({ port: 9099, hostname: "0.0.0.0", onListen: () => console.log("Übun
     if (p.endsWith("/insights")) {
       const t = JSON.parse(f.time_range);
       const neu = Date.parse(t.until) > Date.now() - 6 * 86400e3;
-      const zeile = { spend: neu ? "70.00" : "60.00", impressions: "5200", inline_link_clicks: "140", actions: [{ action_type: "lead", value: neu ? "5" : "3" }, { action_type: "onsite_conversion.lead_grouped", value: "2" }] };
+      const zeile = { spend: neu ? "70.00" : "60.00", impressions: "5200", inline_link_clicks: "140", actions: [{ action_type: "lead", value: neu ? "5" : "3" }, { action_type: "onsite_conversion.lead_grouped", value: "2" }, ...(neu ? ["omni_purchase", "purchase", "offsite_conversion.fb_pixel_purchase"].map((action_type) => ({ action_type, value: "2" })) : [])] };
       return j({ data: [f.level === "account" ? { account_id: "111", account_name: "Pfotenglück", ...zeile } : { campaign_id: "702", campaign_name: "Sommerfest", ad_id: "1", ad_name: "A", ...zeile }] });
     }
     if (p.endsWith("/campaigns") && req.method === "GET") return j({ data: [...z.meta.values(), ...(z.zusatz ?? [])].map((c) => ({ ...c, effective_status: c.status, adsets: { data: c.adsets } })) });
@@ -62,7 +62,7 @@ Deno.serve({ port: 9099, hostname: "0.0.0.0", onListen: () => console.log("Übun
     }
     if (p.endsWith("/adsets")) {
       const t = JSON.parse(f.targeting);
-      if (!f.dsa_payor || !f.dsa_beneficiary || !f.end_time || !/^\d+$/.test(f.daily_budget) || t.targeting_automation?.advantage_audience === undefined || t.geo_locations.cities[0].distance_unit !== "kilometer") return metaFehler(100, "Anzeigengruppe");
+      if (!f.dsa_payor || !f.dsa_beneficiary || !f.end_time || !/^\d+$/.test(f.daily_budget) || t.targeting_automation?.advantage_audience === undefined || t.geo_locations.cities[0].distance_unit !== (t.geo_locations.cities[0].radius ? "kilometer" : undefined)) return metaFehler(100, "Anzeigengruppe");
       z.meta.get(f.campaign_id)!.adsets.push({ id, daily_budget: f.daily_budget, effective_status: "ACTIVE", end_time: f.end_time });
       return j({ id });
     }

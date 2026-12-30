@@ -101,6 +101,8 @@ Deno.test("KI verbinden und kostenlos lesen", async () => {
   wahr(u.text.includes("Pfotenglück") && u.text.includes("Kostenlos") && !u.text.includes("Zweitkonto"), u.text);
   const b = await m.ruf("bericht");
   wahr(b.text.includes("70 € ausgegeben") && b.text.includes("5 Anfragen (14 € je Anfrage)") && b.text.includes("3 Anfragen (20 € je Anfrage)"), b.text);
+  // Meta meldet dieselben Käufe unter drei Namen: 2 bleiben 2
+  wahr(b.text.includes("2 Käufe (35 € je Kauf)") && !b.text.includes("0 Käufe"), b.text);
   wahr((await m.ruf("kampagnen")).text.includes("Sommerfest [702]: läuft, 5 € am Tag"), "Kampagnen");
   wahr((await m.ruf("anleitung", { thema: "wochencheck" })).text.includes("Wochencheck"), "Anleitung");
   const v = await m.ruf("aenderung_vorschlagen", { kampagne: "702", aenderung: "pausieren" });
@@ -109,7 +111,7 @@ Deno.test("KI verbinden und kostenlos lesen", async () => {
 
 Deno.test("Zahlen in der App: dieselben wie in der KI, nur für eigene und ausgewählte Konten", async () => {
   const r = await api(anna, "zahlen", { konto, zeitraum: "letzte_7_tage" });
-  gleich([r.status, r.d.summe.ausgaben_cent, r.d.summe.anfragen, r.d.vorher.ausgaben_cent, r.d.zeilen[0].name], [200, 7000, 5, 6000, "Sommerfest"], JSON.stringify(r.d));
+  gleich([r.status, r.d.summe.ausgaben_cent, r.d.summe.anfragen, r.d.summe.kaeufe, r.d.vorher.ausgaben_cent, r.d.zeilen[0].name], [200, 7000, 5, 2, 6000, "Sommerfest"], JSON.stringify(r.d));
   gleich((await api(anna, "zahlen", { konto, zeitraum: "immer" })).status, 400, "unbekannter Zeitraum");
   gleich((await api(ben, "zahlen", { konto, zeitraum: "letzte_7_tage" })).status, 404, "Ben sieht Annas Zahlen nicht");
   gleich((await api(ki.token, "zahlen", { konto, zeitraum: "letzte_7_tage" })).status, 403, "nicht für die KI");
@@ -203,6 +205,17 @@ Deno.test("Budget, Pause, Ablehnen", async () => {
   gleich([k.status, k.adsets[0].daily_budget], ["PAUSED", "900"], "Stand bei Meta");
   gleich((await api(anna, "freigabe", { id: await id({ kampagne: "701", aenderung: "starten" }), ja: false })).d.status, "abgelehnt", "Ablehnen");
   gleich((await stand()).meta.find((c: { id: string }) => c.id === "701").status, "PAUSED", "abgelehnt heißt: nichts passiert");
+});
+
+Deno.test("Nur die Stadt selbst, 1 € am Tag: geht bis zum Start durch", async () => {
+  const r = await m.ruf("meta_anzeige_vorschlagen", { ...entwurf(), titel: "Nur Hamburg", umkreis_km: 0, tagesbudget_euro: 1 });
+  wahr(!r.fehler && !r.text.includes("drumherum"), r.text);
+  const f = await api(anna, "freigabe", { id: ID(r.text), ja: true });
+  gleich(f.d.status, "erledigt", JSON.stringify(f.d));
+  const s = await stand(), t = JSON.parse(s.aufrufe.findLast((a: { pfad: string }) => a.pfad.endsWith("/adsets")).f.targeting);
+  gleich(t.geo_locations.cities, [{ key: "2418779" }], "ohne Umkreis");
+  const k = s.meta.find((c: { name: string }) => c.name === "Nur Hamburg");
+  gleich((await api(anna, "freigabe", { id: ID((await m.ruf("aenderung_vorschlagen", { kampagne: k.id, aenderung: "pausieren" })).text), ja: true })).d.status, "erledigt", "wieder pausiert");
 });
 
 Deno.test("Drei Freigaben gleichzeitig: Nur was unter der Marke liegt, geht ohne Rückfrage durch", async () => {

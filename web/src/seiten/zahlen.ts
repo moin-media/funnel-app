@@ -8,10 +8,12 @@ const ZEIT = { letzte_7_tage: "Letzte 7 Tage", letzte_30_tage: "Letzte 30 Tage",
 
 function tabelle(b: Bericht, w: string) {
   const feld = (name: string, zeig: (z: Zahlen) => string) => h`<div><dt>${name}</dt><dd>${zeig(b.summe)}<small>davor ${zeig(b.vorher)}</small></dd></div>`;
+  // Käufe nur zeigen, wenn es welche gibt: Die meisten Betriebe sammeln Anfragen
+  const kauf = !!(b.summe.kaeufe || b.vorher.kaeufe);
   return h`<p class="unterzeile">${tag(b.zeit.von)} bis ${tag(b.zeit.bis)}</p>
-<dl class="summen">${feld("Ausgaben", (z) => geld(z.ausgaben_cent, w))}${feld("Gezeigt", (z) => zahl(z.gezeigt))}${feld("Klicks", (z) => zahl(z.klicks))}${feld("Anfragen", (z) => zahl(z.anfragen))}</dl>
-${b.zeilen.length ? h`<div class="tabelle" tabindex="0" role="region" aria-label="Zahlen je Kampagne"><table><thead><tr><th scope="col">Kampagne</th><th scope="col">Ausgaben</th><th scope="col">Gezeigt</th><th scope="col">Klicks</th><th scope="col">Anfragen</th></tr></thead>
-<tbody>${b.zeilen.map((z) => h`<tr><th scope="row">${z.name}</th><td>${geld(z.ausgaben_cent, w)}</td><td>${zahl(z.gezeigt)}</td><td>${zahl(z.klicks)}</td><td>${zahl(z.anfragen)}</td></tr>`)}</tbody></table></div>` : h`<p class="leer">In diesem Zeitraum wurde nichts gezeigt.</p>`}`;
+<dl class="summen">${feld("Ausgaben", (z) => geld(z.ausgaben_cent, w))}${feld("Gezeigt", (z) => zahl(z.gezeigt))}${feld("Klicks", (z) => zahl(z.klicks))}${feld("Anfragen", (z) => zahl(z.anfragen))}${kauf ? feld("Käufe", (z) => zahl(z.kaeufe ?? 0)) : ""}</dl>
+${b.zeilen.length ? h`<div class="tabelle" tabindex="0" role="region" aria-label="Zahlen je Kampagne"><table><thead><tr><th scope="col">Kampagne</th><th scope="col">Ausgaben</th><th scope="col">Gezeigt</th><th scope="col">Klicks</th><th scope="col">Anfragen</th>${kauf ? h`<th scope="col">Käufe</th>` : ""}</tr></thead>
+<tbody>${b.zeilen.map((z) => h`<tr><th scope="row">${z.name}</th><td>${geld(z.ausgaben_cent, w)}</td><td>${zahl(z.gezeigt)}</td><td>${zahl(z.klicks)}</td><td>${zahl(z.anfragen)}</td>${kauf ? h`<td>${zahl(z.kaeufe ?? 0)}</td>` : ""}</tr>`)}</tbody></table></div>` : h`<p class="leer">In diesem Zeitraum wurde nichts gezeigt.</p>`}`;
 }
 
 export function seiteZahlen(): Seite {

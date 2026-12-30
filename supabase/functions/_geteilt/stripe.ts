@@ -32,7 +32,7 @@ export async function bezahlen(p: Person, betrieb: string): Promise<string> {
   const { name } = await lesen<{ name: string }>(server.from("betriebe").select("name").eq("id", betrieb).single());
   await bezahlseitenSchliessen(betrieb); // Sonst entstehen aus zwei Tabs zwei Abos
   const s = await stripe("POST", "checkout/sessions", {
-    mode: "subscription", locale: "de", "adaptive_pricing[enabled]": "false", // Immer in Euro, auch aus dem Ausland
+    mode: "subscription", locale: "de", "adaptive_pricing[enabled]": "false", // Immer in Euro
     expires_at: String(Math.floor(Date.now() / 1000) + 3600), client_reference_id: betrieb,
     "line_items[0][price]": env("STRIPE_PREIS"), "line_items[0][quantity]": "1",
     ...(abo?.stripe_kunde ? { customer: abo.stripe_kunde, "customer_update[address]": "auto", "customer_update[name]": "auto" } : { customer_email: p.email }),
@@ -41,7 +41,7 @@ export async function bezahlen(p: Person, betrieb: string): Promise<string> {
     billing_address_collection: "required", "tax_id_collection[enabled]": "true", "automatic_tax[enabled]": "true",
     // Nur für Firmen, deshalb Nettopreise. Die USt-IdNr. bleibt freiwillig, viele Selbstständige haben keine.
     "name_collection[business][enabled]": "true", "name_collection[business][optional]": "false",
-    "custom_text[submit][message]": "Mit dem Kauf bestätigst du, dass du als Unternehmen oder Selbstständiger handelst.",
+    "custom_text[submit][message]": "Mit dem Kauf bestätigst du, dass du als Unternehmen oder Selbstständiger mit Sitz in Deutschland handelst. Es gelten unsere [Nutzungsbedingungen](https://www.funnel.de/nutzungsbedingungen).",
     success_url: `${APP_URL}/preise?bezahlt=1&w=${betrieb}`, cancel_url: `${APP_URL}/preise?w=${betrieb}`,
   });
   return s.url;

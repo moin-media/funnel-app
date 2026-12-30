@@ -20,6 +20,6 @@ ${S.betriebe.map((b) => h`<button data-workspace="${b.id}" ${wenn(b.id === S.bet
 /** Seite mit Kopf und Fuß */
 export const rahmen = (inhalt: Fertig, breit = false) => h`<header class="oben"><a class="marke" href="/" aria-label="funnel, Start">${logo}</a>${menue()}</header>
 <main class="${breit ? "breit" : ""}">${inhalt}</main>
-<footer class="unten"><a href="mailto:hi@funnel.de">Hilfe</a><a href="${WEBSITE}/datenschutz" target="_blank" rel="noopener">Datenschutz</a><a href="${WEBSITE}/impressum" target="_blank" rel="noopener">Impressum</a></footer>`;
+<footer class="unten"><a href="mailto:hi@funnel.de">Hilfe</a><a href="${WEBSITE}/datenschutz" target="_blank" rel="noopener">Datenschutz</a><a href="${WEBSITE}/nutzungsbedingungen" target="_blank" rel="noopener">Nutzungsbedingungen</a><a href="${WEBSITE}/impressum" target="_blank" rel="noopener">Impressum</a></footer>`;
 /** Seite ohne Menü */
 export const schmal = (inhalt: Fertig) => h`<div class="schmal"><a class="marke" href="${WEBSITE}">${logo}</a><main>${inhalt}</main></div>`;

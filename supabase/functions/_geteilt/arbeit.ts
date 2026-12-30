@@ -8,10 +8,12 @@ import { APP_URL, eingerichtet } from "./umgebung.ts";
 
 export const NETZE: Record<"meta" | "google", Netz> = { meta, google };
 
-/** Welche Anbieter darf diese Person verbinden? Mit META_NUR_FUER / GOOGLE_NUR_FUER vorab nur für eigene Tests. */
+/** Welche Anbieter darf diese Person verbinden? Mit META_NUR_FUER / GOOGLE_NUR_FUER vorab nur für eigene Tests.
+ *  Bei Google heißt leer "niemand": Für fremde Firmen braucht es erst die Zustimmung von Google (siehe google.ts), danach "alle". */
 export function verfuegbar(anbieter: "meta" | "google", email: string): boolean {
   if (!eingerichtet[anbieter]()) return false;
   const nur = Deno.env.get(anbieter === "meta" ? "META_NUR_FUER" : "GOOGLE_NUR_FUER");
+  if (anbieter === "google") { if (!nur) return false; if (nur.trim().toLowerCase() === "alle") return true; }
   return !nur || nur.toLowerCase().split(/[,\s]+/).includes(email.toLowerCase());
 }
 
@@ -121,6 +123,8 @@ export async function vorschlagen(p: Person, ki: string, k: Konto, v: Vorschlag)
       if (v.art === "starten" && c.status === "laeuft") throw new Hinweis("Diese Kampagne läuft schon.");
       if (v.art === "pausieren" && c.status === "pausiert") throw new Hinweis("Diese Kampagne ist schon pausiert.");
     }
+    // Google prüft den ganzen Auftrag, ohne etwas anzulegen. Abgelehnte Texte fallen so schon der KI auf und nicht erst bei der Freigabe.
+    if (v.art === "anlegen" && k.anbieter === "google") await googleAnlegen(k, z, { titel: v.titel, tagesbudget_cent: v.tagesbudget_cent!, ende: v.ende! }, v.entwurf as GoogleEntwurf, true);
     return await pruefen(k, z, v);
   });
   const offen = await lesen<unknown[]>(server.from("freigaben").select("id").eq("betrieb_id", k.betrieb_id).eq("status", "offen").gt("laeuft_ab", new Date().toISOString()));

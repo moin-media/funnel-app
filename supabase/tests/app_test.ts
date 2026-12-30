@@ -311,6 +311,10 @@ Deno.test("Geht beim Anlegen etwas schief, bleibt nichts zurück", async () => {
 });
 
 Deno.test("Google: verbinden, Unterkonto, lesen, Suchanzeige", async () => {
+  await stellen({ googleGesperrt: true });
+  const zu = await verbinden(anna, A, "gcode", "google");
+  await stellen({ googleGesperrt: false });
+  wahr(JSON.stringify(zu.fertig.d).includes("noch nicht freigeschaltet"), "Grund von Google statt „kein Werbekonto“: " + JSON.stringify(zu.fertig.d));
   const { fertig } = await verbinden(anna, A, "gcode", "google");
   gleich(fertig.status, 200, JSON.stringify(fertig.d));
   const { data } = await anna.db.from("werbekonten").select("id, name, verwaltung_id").eq("anbieter", "google").order("name");
@@ -320,7 +324,11 @@ Deno.test("Google: verbinden, Unterkonto, lesen, Suchanzeige", async () => {
   const b = await m.ruf("bericht", { konto: g });
   wahr(b.text.includes("35 € ausgegeben") && b.text.includes("4 Anfragen"), b.text);
   wahr((await stand()).googleRefresh > 0, "abgelaufener Zugang wurde erneuert");
-  const v = await m.ruf("google_anzeige_vorschlagen", { titel: "Notdienst Januar", ziel_url: "https://www.beispiel.de", tagesbudget_euro: 12, ende: inTagen(10), sonderthema: false, ort: "Köln", umkreis_km: 25, ueberschriften: ["Maler in Köln", "Festpreis vorab", "Termin anfragen"], beschreibungen: ["Innen und außen.", "Angebot anfragen."], suchbegriffe: ["Maler Köln"] });
+  const anzeige = { titel: "Notdienst Januar", ziel_url: "https://www.beispiel.de", tagesbudget_euro: 12, ende: inTagen(10), sonderthema: false, ort: "Köln", umkreis_km: 25, ueberschriften: ["Maler in Köln", "Festpreis vorab", "Termin anfragen"], beschreibungen: ["Innen und außen.", "Angebot anfragen."], suchbegriffe: ["Maler Köln"] };
+  const schlecht = await m.ruf("google_anzeige_vorschlagen", { ...anzeige, beschreibungen: ["Wunderheilung garantiert.", "Angebot anfragen."] });
+  wahr(schlecht.text.includes("Werberichtlinien") && !schlecht.text.includes("freigabe/"), "Google prüft schon beim Vorschlag: " + schlecht.text);
+  const v = await m.ruf("google_anzeige_vorschlagen", anzeige);
+  const s = await stand(); wahr(s.googleGeprueft === 1 && !s.google.some((k: { id: string }) => k.id === "555"), "geprüft, aber nichts angelegt");
   const id = v.text.match(/freigabe\/([0-9a-f-]{36})/)?.[1]; wahr(id, v.text);
   gleich((await api(anna, "freigabe", { id, ja: true })).d.status, "erledigt", "Freigabe");
   gleich((await stand()).google.find((k: { id: string }) => k.id === "555").status, "ENABLED", "läuft");

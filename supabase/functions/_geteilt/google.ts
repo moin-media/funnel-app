@@ -1,9 +1,9 @@
 // Google Ads API v26 (REST). Der Zugriff hängt am Google-Cloud-Projekt der OAuth-Client-ID, ein Developer Token
 // gibt es seit September 2026 nicht mehr. Google kennt keinen reinen Lese-Zugriff: die Sperre sitzt bei uns.
 //
-// WICHTIG: Google erlaubt fremd betriebene MCP-Server für Google Ads nur nach eigener Prüfung ("Developer Secondary
-// Interface Review", support.google.com/adspolicy/answer/6169371). Bis dahin bleiben GOOGLE_CLIENT_ID und
-// GOOGLE_CLIENT_GEHEIMNIS leer oder es gilt GOOGLE_NUR_FUER (E-Mail-Adressen für eigene Tests).
+// WICHTIG: Seit dem 31.08.2026 verbietet Google MCP-Server und ähnliche Dienste, die Google Ads für andere Firmen durchreichen.
+// Ausnahme ist eine eigene Prüfung ("Developer Secondary Interface Review", support.google.com/adspolicy/answer/6169371).
+// Eigene Konten sind erlaubt. Deshalb ist Google nur für die Adressen in GOOGLE_NUR_FUER offen, siehe verfuegbar() in arbeit.ts.
 import { Hinweis } from "./antwort.ts";
 import type { Konto, Zugang } from "./db.ts";
 import { env } from "./umgebung.ts";
@@ -31,6 +31,7 @@ const TEXTE: Record<string, string> = {
   CUSTOMER_NOT_ENABLED: "Dieses Google-Ads-Konto ist noch nicht aktiv oder wurde geschlossen.",
   USER_PERMISSION_DENIED: "Dein Google-Konto hat auf dieses Werbekonto keinen Zugriff.",
   CLOUD_PROJECT_NOT_APPROVED_FOR_PRODUCTION: "Google hat funnel für echte Konten noch nicht freigeschaltet.",
+  TWO_STEP_VERIFICATION_NOT_ENROLLED: "Google verlangt für dein Konto die Bestätigung in zwei Schritten. Schalte sie in deinem Google-Konto ein und verbinde dich dann neu.",
   BUDGET_BELOW_PER_DAY_MINIMUM: "Das Tagesbudget ist für Google zu niedrig.",
   POLICY_FINDING: "Google lehnt einen Text wegen seiner Werberichtlinien ab. Bitte neutraler formulieren.",
   DUPLICATE_CAMPAIGN_NAME: "Eine Kampagne mit diesem Namen gibt es schon.",
@@ -106,6 +107,7 @@ export const google: Netz = {
   async konten(z) {
     const d = await ads(z, {}, "customers:listAccessibleCustomers");
     const gefunden = new Map<string, { externe_id: string; name: string; waehrung: string; verwaltung_id?: string }>();
+    let grund: Hinweis | undefined;
     for (const rn of (d.resourceNames ?? []).slice(0, 30) as string[]) {
       const id = rn.split("/")[1];
       try {
@@ -122,8 +124,11 @@ export const google: Netz = {
         }
       } catch (f) {
         if (f instanceof NeuVerbinden) throw f; // einzelne gesperrte Konten überspringen
+        if (f instanceof Hinweis) grund ??= f;
       }
     }
+    // Kein einziges Konto lesbar? Dann den Grund von Google nennen statt "nichts gefunden".
+    if (!gefunden.size && grund) throw grund;
     return { konten: [...gefunden.values()], seiten: [] };
   },
 

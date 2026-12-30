@@ -42,6 +42,8 @@ Deno.serve({ port: 9099, hostname: "0.0.0.0", onListen: () => console.log("Übun
     const schreibt = f.access_token.includes("schreiben");
     if (req.method !== "GET" && !schreibt && p !== "me/permissions") return metaFehler(200, "Recht fehlt");
     if (p === "me/adaccounts") return j({ data: [{ account_id: "111", name: "Pfotenglück", account_status: 1, currency: "EUR" }, { account_id: "112", name: "Zweitkonto", account_status: 1, currency: "EUR" }].slice(0, f.access_token.includes("eins") ? 1 : 2) });
+    if (p.endsWith("/promote_pages")) return schreibt ? j({ data: z.ohneSeiten === "alle" ? [] : [{ id: "900", name: "Hundeschule Pfotenglück" }, { id: "901", name: "Nur lesen" }] }) : metaFehler(200, "Seiten");
+    if (p === "me/accounts" && z.ohneSeiten) return j({ data: [] });
     if (p === "me/accounts") return schreibt ? j({ data: [{ id: "900", name: "Hundeschule Pfotenglück", access_token: "SEITEN-TOKEN-GEHEIM", tasks: ["ADVERTISE"] }, { id: "901", name: "Nur lesen", tasks: ["ANALYZE"] }] }) : metaFehler(200, "Seiten");
     if (p === "900" && req.method === "GET") return schreibt ? j({ id: "900", name: "Hundeschule Pfotenglück", followers_count: 1240, picture: { data: { url: "http://host.docker.internal:9099/seitenbild" } } }) : metaFehler(10, "pages_read_engagement");
     if (p === "me/permissions" && req.method === "DELETE") { z.widerrufen.push("meta"); return j({ success: true }); }

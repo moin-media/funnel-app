@@ -28,6 +28,8 @@ export interface Netz {
   auffrischen(z: Zugang): Promise<Zugang>;
   widerrufen(z: Zugang): Promise<void>;
   konten(z: Zugang): Promise<{ konten: GefundenesKonto[]; seiten: GefundeneSeite[] }>;
+  /** Seiten, in deren Namen dieses Werbekonto werben kann, frisch vom Anbieter */
+  seiten?(k: Konto, z: Zugang): Promise<GefundeneSeite[]>;
   bericht(k: Konto, z: Zugang, ebene: Ebene, zeit: Zeitraum): Promise<Zeile[]>;
   kampagnen(k: Konto, z: Zugang): Promise<Kampagne[]>;
   starten(k: Konto, z: Zugang, kampagne: string): Promise<void>;

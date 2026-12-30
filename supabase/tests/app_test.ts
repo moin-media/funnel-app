@@ -111,6 +111,7 @@ Deno.test("KI verbinden und kostenlos lesen", async () => {
   wahr(b.text.includes("2 Käufe (35 € je Kauf)") && !b.text.includes("0 Käufe"), b.text);
   wahr((await m.ruf("kampagnen")).text.includes("Sommerfest [702]: läuft, 5 € am Tag"), "Kampagnen");
   wahr((await m.ruf("anleitung", { thema: "wochencheck" })).text.includes("Wochencheck"), "Anleitung");
+  wahr((await m.ruf("anleitung", { thema: "nachfragen" })).text.includes("Immer erlauben"), "Anleitung zu Rückfragen");
   const v = await m.ruf("aenderung_vorschlagen", { kampagne: "702", aenderung: "pausieren" });
   wahr(v.fehler && v.text.includes("gehört zum Abo") && v.text.includes("/preise"), v.text);
 });

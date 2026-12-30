@@ -4,7 +4,7 @@ import { kopfzeile, kopierfeld, zeileAuf, zeileLink } from "../bausteine.ts";
 import { D, gehen, laden, NETZ, neu, offen, S } from "../stand.ts";
 import { type Anbieter, Fehler, type Fertig, type Konto, type Seite, type Verbindung } from "../typen.ts";
 import { $$, formular, h, icon, klick, melden, tag, tun, wenn } from "../werkzeug.ts";
-import { CLAUDE_LINK, PROBE } from "./hilfe.ts";
+import { CLAUDE_LINK, nachfragenOffen, PROBE } from "./hilfe.ts";
 
 const ANBIETER: Anbieter[] = ["meta", "google"];
 const KIS = [
@@ -83,7 +83,7 @@ const kontoZeile = (v: Verbindung) => {
   return zeileAuf(NETZ[v.anbieter], h`<small class="lage ${l.art}">${l.text}</small>`, h`${l.knopf && h`${seitenHinweis(v, l) && h`<p>${seitenHinweis(v, l)}</p>`}${knopfZu(v, l)}`}
 ${k.length > 0 && h`<p>Diese Werbekonten sieht deine KI:</p>${kontenWahl(k, "Speichern")}`}${v.anbieter === "meta" && v.schreiben && S.abo.laeuft && !l.knopf && h`<p>Fehlt eine Facebook-Seite für deine Anzeigen? Klick bei Facebook auf „Einstellungen bearbeiten“. <button class="textknopf" data-verbinden="meta">Seiten ändern</button></p>`}<button class="textknopf" data-trennen="${v.id}">Verbindung trennen</button>`, l.art === "schlecht");
 };
-const kiZeile = (k: { id: string; name: string }) => zeileAuf(kiName(k.name), h`<small class="lage gut">Verbunden</small>`, h`<p>${kiName(k.name)} liest die ausgewählten Werbekonten aus all deinen Workspaces.</p><button class="textknopf" data-ki="${k.id}">Verbindung trennen</button>`);
+const kiZeile = (k: { id: string; name: string }) => zeileAuf(kiName(k.name), h`<small class="lage gut">Verbunden</small>`, h`<p>${kiName(k.name)} liest die ausgewählten Werbekonten aus all deinen Workspaces.</p>${kiName(k.name) === "Claude" && h`<p><a href="/hilfe/nachfragen">Wie oft soll Claude nachfragen?</a></p>`}<button class="textknopf" data-ki="${k.id}">Verbindung trennen</button>`);
 
 function verbindungen() {
   const fehlen = ANBIETER.filter((a) => !S.verbindungen.some((v) => v.anbieter === a)), kiFehlt = KIS.filter((k) => !S.kis.some((x) => k.erkennt.test(x.name)));
@@ -102,6 +102,7 @@ export function seiteStart(): Seite | string {
     html: h`${kopfzeile(problem ? (lage(problem).art === "schlecht" ? "Bitte einmal neu verbinden" : "Fast alles bereit") : "Alles verbunden")}
 ${problem ? h`<p class="ein">${NETZ[problem.anbieter]}: ${lage(problem).text}. ${seitenHinweis(problem, lage(problem))}</p>${knopfZu(problem, lage(problem), "knopf knopf--gross")}` : h`<p class="ein">Frag deine KI zum Beispiel: „${PROBE}“</p>${k?.frage ? h`<a class="knopf knopf--gross" href="${k.frage}${encodeURIComponent(PROBE)}" target="_blank" rel="noopener">${k.name} fragen</a>` : kopierfeld(PROBE)}`}
 ${wartet.length > 0 && h`<ul class="liste wartet">${wartet.map((f) => h`<li><a href="/freigabe/${f.id}"><b>${f.titel}</b><small class="lage wartet">Wartet auf dich</small>${icon("pfeil")}</a></li>`)}</ul>`}
+${!problem && S.kis.some((x) => kiName(x.name) === "Claude") && nachfragenOffen() && h`<ul class="liste">${zeileLink("/hilfe/nachfragen", "Wie oft soll Claude nachfragen?", "Freiwillig")}</ul>`}
 ${verbindungen()}
 ${!S.abo.laeuft && h`<p class="klein">Lesen ist kostenlos. Soll deine KI auch Anzeigen für dich vorbereiten? <a href="/preise">Das geht im Abo</a>.</p>`}`,
     nach: binden,

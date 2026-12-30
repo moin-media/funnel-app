@@ -252,6 +252,6 @@ export function berichtText(k: Konto, b: Bericht, ebene: Ebene): string {
     `Zusammen: ${z(b.summe)}`,
     `Zeitraum davor: ${z(b.vorher)}`,
     ...(ebene === "konto" ? [] : b.zeilen.length ? [`Je ${ebene === "kampagne" ? "Kampagne" : "Anzeige"}:`, ...b.zeilen.slice(0, 50).map((r) => `- ${r.name} [${r.id}]: ${z(r)}`)] : ["In diesem Zeitraum wurde nichts gezeigt."]),
-    k.anbieter === "meta" ? "Anfragen = Ergebnisse, die Meta als Kontakt, Formular oder Nachricht zählt. Käufe stehen extra dabei, wenn Meta welche gemessen hat." : "Anfragen = Conversions, die in Google Ads eingerichtet sind.",
+    k.anbieter === "meta" ? "Anfragen = Ergebnisse, die Meta als Kontakt, Formular oder Nachricht zählt. Käufe stehen extra dabei, wenn Meta welche gemessen hat." : "Anfragen = alle Conversions aus Google Ads, die kein Kauf sind, zum Beispiel Formulare oder Anrufe. Käufe stehen extra dabei, wenn Google welche gemessen hat.",
   ].join("\n");
 }

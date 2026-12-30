@@ -1,6 +1,6 @@
 // Meta Marketing API v27.0 (Facebook und Instagram). Anmeldung über "Facebook Login for Business":
 // META_CONFIG_LESEN fragt nur ads_read an, META_CONFIG_SCHREIBEN zusätzlich ads_management und die Seiten-Rechte.
-import { Hinweis } from "./antwort.ts";
+import { Hinweis, melden } from "./antwort.ts";
 import type { Konto, Zugang } from "./db.ts";
 import { env } from "./umgebung.ts";
 import { gleich, hmacB64Url, hmacHex, vonB64Url, zuB64 } from "./krypto.ts";
@@ -61,6 +61,15 @@ interface Budget { daily_budget?: string; lifetime_budget?: string; start_time?:
 /** Meta schreibt Zeitzonen ohne Doppelpunkt (+0100) */
 const zeitpunkt = (t: string) => Date.parse(t.replace(/([+-]\d\d)(\d\d)$/, "$1:$2"));
 
+/** Leere Liste statt Fehler, der Grund steht im Log. Nur eine abgelaufene Anmeldung bricht ab. */
+// deno-lint-ignore no-explicit-any
+const oderLeer = (wo: string) => (f: unknown): any[] => { if (f instanceof NeuVerbinden) throw f; melden(wo, f); return []; };
+const meineSeiten = (z: Zugang) => alle("me/accounts", z, { fields: "id,name,tasks", limit: "100" }).catch(oderLeer("meta/seiten"));
+// deno-lint-ignore no-explicit-any
+const darfWerben = (s: any) => !s.tasks || s.tasks.includes("ADVERTISE");
+// deno-lint-ignore no-explicit-any
+const alsSeite = (s: any): GefundeneSeite => ({ externe_id: s.id, name: s.name });
+
 export const meta: Netz = {
   name: "Meta",
 
@@ -102,14 +111,20 @@ export const meta: Netz = {
   async konten(z) {
     const konten = await alle("me/adaccounts", z, { fields: "account_id,name,account_status,currency", limit: "100" });
     // Ohne Schreibrechte gibt Meta keine Seiten heraus, das ist in Ordnung
-    const seiten = await alle("me/accounts", z, { fields: "id,name,tasks", limit: "100" }).catch((f) => {
-      if (f instanceof NeuVerbinden) throw f;
-      return [];
-    });
+    const seiten = await meineSeiten(z);
     return {
       konten: konten.filter((k) => k.account_status !== 101).map((k) => ({ externe_id: `act_${k.account_id}`, name: k.name || `Konto ${k.account_id}`, waehrung: k.currency })),
-      seiten: seiten.filter((s) => !s.tasks || s.tasks.includes("ADVERTISE")).map((s): GefundeneSeite => ({ externe_id: s.id, name: s.name })),
+      seiten: seiten.filter(darfWerben).map(alsSeite),
     };
+  },
+
+  // me/accounts lässt Seiten weg, auf die man nur über ein Unternehmensportfolio Zugriff hat. Das Werbekonto kennt sie trotzdem.
+  async seiten(k, z) {
+    const [eigene, konto] = await Promise.all([meineSeiten(z), alle(`${k.externe_id}/promote_pages`, z, { fields: "id,name", limit: "100" }).catch(oderLeer("meta/promote_pages"))]);
+    const bekannt = new Set(eigene.map((s) => s.id));
+    const gefunden = [...eigene.filter(darfWerben), ...konto.filter((s) => !bekannt.has(s.id))].map(alsSeite);
+    if (!gefunden.length) melden("meta/seiten", `keine Seite: me/accounts ${eigene.length}, promote_pages ${konto.length}`);
+    return gefunden;
   },
 
   async bericht(k, z, ebene, zeit) {

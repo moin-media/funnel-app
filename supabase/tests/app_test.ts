@@ -207,6 +207,20 @@ Deno.test("Budget, Pause, Ablehnen", async () => {
   gleich((await stand()).meta.find((c: { id: string }) => c.id === "701").status, "PAUSED", "abgelehnt heißt: nichts passiert");
 });
 
+Deno.test("Seiten aus einem Unternehmensportfolio: Kennt me/accounts keine, fragt funnel das Werbekonto", async () => {
+  const alt = (await anna.db.from("verbindungen").select("id").single()).data!.id;
+  await admin.from("seiten").delete().eq("verbindung_id", alt);
+  await stellen({ ohneSeiten: "alle" });
+  const ohne = await m.ruf("meta_anzeige_vorschlagen", entwurf());
+  wahr(ohne.fehler && ohne.text.includes("keine Facebook-Seite"), ohne.text);
+  await stellen({ ohneSeiten: "eigene" });
+  const mit = await m.ruf("meta_anzeige_vorschlagen", { ...entwurf(), seite: "Hundeschule Pfotenglück" });
+  wahr(!mit.fehler, mit.text);
+  gleich((await anna.db.from("freigaben").select("entwurf").eq("id", ID(mit.text)).single()).data!.entwurf.seite_id, "900", "Seite vom Werbekonto");
+  await stellen({ ohneSeiten: "" });
+  gleich((await verbinden(anna, A, "code-schreiben-4711", "meta", true)).fertig.status, 200, "neu verbinden holt die Seiten");
+});
+
 Deno.test("Nur die Stadt selbst, 1 € am Tag: geht bis zum Start durch", async () => {
   const r = await m.ruf("meta_anzeige_vorschlagen", { ...entwurf(), titel: "Nur Hamburg", umkreis_km: 0, tagesbudget_euro: 1 });
   wahr(!r.fehler && !r.text.includes("drumherum"), r.text);

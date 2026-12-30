@@ -168,12 +168,13 @@ function bauen(p: Person, ki: string): McpServer {
     if (!(await hatAbo(k.betrieb_id))) throw new Hinweis(aboFehlt(k.betrieb_id));
     rahmen(e);
     if (e.alter_bis < e.alter_ab) throw new Hinweis("Das Alter passt nicht zusammen.");
-    const [seiten, bilder] = await Promise.all([
+    const [gespeichert, bilder] = await Promise.all([
       lesen<{ externe_id: string; name: string }[]>(p.db.from("seiten").select("externe_id, name").eq("verbindung_id", k.verbindung_id)),
       lesen<{ id: string }[]>(p.db.from("bilder").select("id").eq("betrieb_id", k.betrieb_id).in("id", e.anzeigen.map((a) => a.bild))),
     ]);
+    const seiten = gespeichert.length ? gespeichert : await mitZugang(k, async (zg) => await NETZE.meta.seiten!(k, zg));
     const passend = e.seite ? seiten.filter((s) => s.name.toLowerCase() === e.seite!.toLowerCase()) : seiten;
-    if (!seiten.length) throw new Hinweis(`Für Anzeigen auf Facebook und Instagram braucht es eine Facebook-Seite. Bitte Meta in funnel mit Schreibrechten verbinden: ${link(k.betrieb_id)}`);
+    if (!seiten.length) throw new Hinweis(`Meta nennt uns für dieses Werbekonto keine Facebook-Seite, ohne sie geht keine Anzeige. Bitte in funnel „Anzeigen erlauben“ oder „Seiten ändern“ anklicken und die Seite bei Facebook auswählen: ${link(k.betrieb_id)}`);
     if (passend.length !== 1) throw new Hinweis(`Welche Facebook-Seite? ${seiten.map((s) => s.name).join(", ")}`);
     const fehlt = e.anzeigen.find((a) => !bilder.some((b) => b.id === a.bild));
     if (fehlt) throw new Hinweis(`Das Bild ${fehlt.bild} gibt es nicht. Mit "bilder" siehst du alle.`);

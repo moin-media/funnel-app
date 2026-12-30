@@ -1,6 +1,6 @@
 // Zwei Stationen beim Verbinden: der Rückweg vom Werbekonto und die Erlaubnis für eine KI
 import { schmal } from "../bausteine.ts";
-import { D, gehen, laden, NETZ } from "../stand.ts";
+import { D, gehen, laden, NETZ, S } from "../stand.ts";
 import { type Anbieter, Fehler, type Seite } from "../typen.ts";
 import { $, h, icon, klick, melden, wert } from "../werkzeug.ts";
 
@@ -38,7 +38,9 @@ export function seiteVerbunden(anbieter: Anbieter): Seite {
         const code = q.get("code"), zustand = q.get("state");
         if (q.get("error") || !code || !zustand) throw new Fehler("Du hast die Anmeldung abgebrochen. Kein Problem, es wurde nichts verbunden.");
         D.betriebWechseln((await D.api("verbinden/abschliessen", { anbieter, code, zustand })).betrieb);
-        await laden(); gehen("/", true); melden("Verbunden.");
+        await laden();
+        // Sind Konten dabei, die noch nicht ausgewählt sind, kommt zuerst die Auswahl
+        gehen(S.konten.some((k) => k.anbieter === anbieter && !k.aktiv) ? "/werbekonten" : "/", true); melden("Verbunden.");
       } catch (f) { $(".schmal main").innerHTML = wert(h`<h1 tabindex="-1">Noch nicht verbunden</h1><p class="ein">${f instanceof Fehler ? f.message : "Da ist etwas schiefgegangen."}</p><a class="knopf" href="/">Zurück</a>`); }
     },
   };

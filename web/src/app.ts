@@ -7,13 +7,16 @@ import { seiteEinstellungen, seiteLoeschen, seitePreise, seiteTeam, seiteVerlauf
 import { seiteFreigabe } from "./seiten/freigabe.ts";
 import { seiteHilfe } from "./seiten/hilfe.ts";
 import { seite404, seiteAnmelden, seiteBald, seiteLoeschung } from "./seiten/ohne-anmeldung.ts";
-import { seiteNeu, seiteStart } from "./seiten/start.ts";
+import { seiteEinladung, seiteKi, seiteKonten, seiteNeu, seitePlattform, seiteStart } from "./seiten/start.ts";
 import { seiteUnternehmer } from "./seiten/unternehmer.ts";
 import { seiteErlauben, seiteVerbunden } from "./seiten/verbinden.ts";
 import { seiteZahlen } from "./seiten/zahlen.ts";
 import { $, $$, h, kopieren, melden, tun, wert } from "./werkzeug.ts";
 
-const WEGE: [RegExp, (teil?: string) => Seite][] = [
+/** Eine Seite oder die Adresse, unter der es stattdessen weitergeht */
+const WEGE: [RegExp, (teil?: string) => Seite | string][] = [
+  // Jeder Schritt beim Einrichten hat seine eigene Adresse: Neuladen bleibt dort, Zurück geht einen Schritt zurück
+  [/^verbinden$/, seitePlattform], [/^werbekonten$/, seiteKonten], [/^ki$/, seiteKi], [/^einladung$/, seiteEinladung],
   [/^$/, seiteStart], [/^neu$/, seiteNeu], [/^freigabe\/([\w-]+)$/, seiteFreigabe], [/^bilder$/, seiteBilder], [/^zahlen$/, seiteZahlen],
   [/^einstellungen$/, seiteEinstellungen], [/^team$/, seiteTeam], [/^preise$/, seitePreise],
   [/^verlauf$/, seiteVerlauf], [/^loeschen$/, seiteLoeschen], [/^hilfe\/(\w+)$/, seiteHilfe], [/^erlauben$/, seiteErlauben],
@@ -27,11 +30,18 @@ function zeigen(s: Seite) {
   app.innerHTML = wert(s.ganz ? s.html : rahmen(s.html, s.breit)); app.removeAttribute("aria-busy");
   void s.nach?.();
 }
-function malen() {
+function malen(): void {
   const p = pfad();
   // Erst bestätigen, dann geht es dort weiter, wo die Person hinwollte. Löschen geht immer.
   if (S.stand.unternehmer === false && p !== "loeschen") return zeigen(seiteUnternehmer());
-  for (const [r, seite] of WEGE) { const m = r.exec(p); if (m) return zeigen(seite(m[1])); }
+  for (const [r, seite] of WEGE) {
+    const m = r.exec(p);
+    if (!m) continue;
+    const s = seite(m[1]);
+    if (typeof s !== "string") return zeigen(s);
+    history.replaceState(null, "", s);
+    return malen();
+  }
   zeigen(seite404());
 }
 malenSetzen(malen);
@@ -68,7 +78,7 @@ addEventListener("keydown", (e) => { if (e.key === "Escape") for (const m of $$<
 
 // Die KI wird in einem anderen Fenster verbunden. Kommt die Person zurück, steht hier schon das Ergebnis.
 document.addEventListener("visibilitychange", async () => {
-  if (document.hidden || !S || !/^(|hilfe\/(claude|chatgpt|innogpt))$/.test(pfad())) return;
+  if (document.hidden || !S || !/^(|ki|hilfe\/(claude|chatgpt|innogpt))$/.test(pfad())) return;
   const vorher = new Set(S.kis.map((k) => k.id));
   await laden().catch(() => {});
   const neue = S.kis.find((k) => !vorher.has(k.id));

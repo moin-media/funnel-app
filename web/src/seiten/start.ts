@@ -1,12 +1,12 @@
 // Einrichten in einzelnen Fragen, jede mit eigener Adresse: Einladung annehmen? Wo schaltest du Werbung? Welche Werbekonten? Welche KI?
 // Die Startseite führt zur nächsten offenen Frage. Ist alles verbunden, zeigt sie die Übersicht.
-import { kopfzeile, kopierfeld, zeileAuf, zeileLink } from "../bausteine.ts";
+import { kanal, kopfzeile, kopierfeld, zeileAuf, zeileLink } from "../bausteine.ts";
+import { kontenBinden, kontenWahl } from "../konten.ts";
 import { D, gehen, laden, NETZ, neu, offen, S } from "../stand.ts";
-import { type Anbieter, Fehler, type Fertig, type Konto, type Seite, type Verbindung } from "../typen.ts";
-import { $$, formular, h, icon, klick, melden, tag, tun, wenn } from "../werkzeug.ts";
+import { type Anbieter, ANBIETER, Fehler, type Fertig, type Seite, type Verbindung } from "../typen.ts";
+import { formular, h, icon, klick, melden, tag, wenn } from "../werkzeug.ts";
 import { CLAUDE_LINK, nachfragenOffen, PROBE } from "./hilfe.ts";
 
-const ANBIETER: Anbieter[] = ["meta", "google"];
 const KIS = [
   { name: "Claude", weg: "claude", erkennt: /claude/i, frage: "https://claude.ai/new?q=" },
   { name: "ChatGPT", weg: "chatgpt", erkennt: /chatgpt|openai/i, frage: "https://chatgpt.com/?q=" },
@@ -33,11 +33,10 @@ const seitenHinweis = (v: Verbindung, l: Lage) => v.anbieter === "meta" && l.kno
 // ---------------------------------------------------------------- Auswahl
 
 const wahlKonto = (a: Anbieter) => S.stand[a]
-  ? h`<li><button class="wahl" data-verbinden="${a}"><b>${NETZ[a]}</b>${S.verbindungen.some((v) => v.anbieter === a) && h`<small>Neu verbinden</small>`}${icon("pfeil")}</button></li>`
-  : h`<li><div class="wahl aus"><b>${NETZ[a]}</b><small>Kommt bald</small></div></li>`;
+  ? h`<li><button class="wahl" data-verbinden="${a}"><b>${kanal(a)}</b>${S.verbindungen.some((v) => v.anbieter === a) && h`<small>Neu verbinden</small>`}${icon("pfeil")}</button></li>`
+  : h`<li><div class="wahl aus"><b>${kanal(a)}</b><small>Kommt bald</small></div></li>`;
 /** Claude öffnet sich fertig ausgefüllt in einem neuen Fenster, hier erscheint gleichzeitig, wie es dort weitergeht. */
 const wahlKi = (k: typeof KIS[number]) => h`<li><a class="wahl" href="/hilfe/${k.weg}" ${wenn(k.weg === "claude", `data-dazu="${CLAUDE_LINK}"`)}><b>${k.name}</b>${icon("pfeil")}</a></li>`;
-const kontenWahl = (liste: Konto[], knopf: string) => h`<form class="auswahl" data-konten="${liste.map((k) => k.id).join(" ")}">${liste.map((k) => h`<label><input type="checkbox" name="konto" value="${k.id}" ${wenn(k.aktiv, "checked")}><span>${k.name}</span></label>`)}<button class="knopf">${knopf}</button></form>`;
 
 const frage = (schritt: string, titel: string, inhalt: Fertig, klein?: unknown, zurueck?: [string, string]): Seite => ({ titel, html: h`${zurueck && h`<a class="zurueck" href="${zurueck[0]}">${icon("zurueck")}${zurueck[1]}</a>`}${schritt && h`<p class="schritt">${schritt}</p>`}${kopfzeile(titel)}${inhalt}${klein && h`<p class="klein">${klein}</p>`}`, nach: binden });
 
@@ -79,9 +78,9 @@ function naechsterSchritt(): string | undefined {
 // ---------------------------------------------------------------- Alles verbunden
 
 const kontoZeile = (v: Verbindung) => {
-  const l = lage(v), k = S.konten.filter((x) => x.verbindung_id === v.id);
-  return zeileAuf(NETZ[v.anbieter], h`<small class="lage ${l.art}">${l.text}</small>`, h`${l.knopf && h`${seitenHinweis(v, l) && h`<p>${seitenHinweis(v, l)}</p>`}${knopfZu(v, l)}`}
-${k.length > 0 && h`<p>Diese Werbekonten sieht deine KI:</p>${kontenWahl(k, "Speichern")}`}${v.anbieter === "meta" && v.schreiben && S.abo.laeuft && !l.knopf && h`<p>Fehlt eine Facebook-Seite für deine Anzeigen? Klick bei Facebook auf „Einstellungen bearbeiten“. <button class="textknopf" data-verbinden="meta">Seiten ändern</button></p>`}<button class="textknopf" data-trennen="${v.id}">Verbindung trennen</button>`, l.art === "schlecht");
+  const l = lage(v), alle = S.konten.filter((x) => x.verbindung_id === v.id), an = alle.filter((k) => k.aktiv);
+  return zeileAuf(kanal(v.anbieter), h`<small class="lage ${l.art}">${l.text}</small>`, h`${l.knopf && h`${seitenHinweis(v, l) && h`<p>${seitenHinweis(v, l)}</p>`}${knopfZu(v, l)}`}
+${alle.length > 0 && h`<p>${an.length ? h`Diese Werbekonten sieht deine KI: ${an.map((k) => k.name || k.externe_id).join(", ")}.` : "Hier ist noch kein Werbekonto ausgewählt."} <a href="/werbekonten">Auswahl ändern</a></p>`}${v.anbieter === "meta" && v.schreiben && S.abo.laeuft && !l.knopf && h`<p>Fehlt eine Facebook-Seite für deine Anzeigen? Klick bei Facebook auf „Einstellungen bearbeiten“. <button class="textknopf" data-verbinden="meta">Seiten ändern</button></p>`}<button class="textknopf" data-trennen="${v.id}">Verbindung trennen</button>`, l.art === "schlecht");
 };
 const kiZeile = (k: { id: string; name: string }) => zeileAuf(kiName(k.name), h`<small class="lage gut">Verbunden</small>`, h`<p>${kiName(k.name)} liest die ausgewählten Werbekonten aus all deinen Workspaces.</p>${kiName(k.name) === "Claude" && h`<p><a href="/hilfe/nachfragen">Wie oft soll Claude nachfragen?</a></p>`}<button class="textknopf" data-ki="${k.id}">Verbindung trennen</button>`);
 
@@ -111,16 +110,7 @@ ${!S.abo.laeuft && h`<p class="klein">Lesen ist kostenlos. Soll deine KI auch An
 
 /** Klicks, die in den Schritten und in der Übersicht gleich sind */
 function binden() {
-  for (const f of $$<HTMLFormElement>("[data-konten]")) f.addEventListener("submit", (e) => {
-    e.preventDefault();
-    void tun(f.querySelector(".knopf"), async () => {
-      const an = new FormData(f).getAll("konto");
-      if (!an.length) return melden("Wähl mindestens ein Werbekonto aus.", true);
-      await Promise.all(f.dataset.konten!.split(" ").map((id) => D.kontoWaehlen(id, an.includes(id))));
-      if (location.pathname === "/") await neu(); else { await laden(); gehen("/"); }
-      melden("Gespeichert.");
-    });
-  });
+  kontenBinden();
   klick("[data-trennen]", async (b) => {
     if (!confirm("Verbindung trennen? Wir löschen den Zugang sofort. Laufende Anzeigen laufen beim Anbieter weiter.")) return;
     await D.api("trennen", { verbindung: b.dataset.trennen! }); await neu(); melden("Getrennt.");

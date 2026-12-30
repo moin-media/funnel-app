@@ -64,6 +64,12 @@ main{max-width:568px;margin:0 auto;padding:clamp(28px,9vh,96px) 24px 88px}main.b
 .wahl b{font-weight:660}.wahl small{margin-left:auto}.wahl svg{width:22px;height:22px;flex:none;color:var(--violett)}.wahl:not(.aus):active{transform:scale(.985)}
 .wahl.aus{border-style:dashed;cursor:default}.wahl.aus b{color:var(--leise);font-weight:600}
 .auswahl{display:grid;margin-top:20px}.auswahl label{display:flex;align-items:center;gap:14px;min-height:56px;padding:8px 0;border-bottom:1px solid var(--linie);cursor:pointer}.auswahl input{width:24px;height:24px;margin:0;flex:none;accent-color:var(--violett)}.bestaetigen{display:grid;gap:18px}.bestaetigen label{display:flex;align-items:flex-start;gap:12px;font-size:16px;line-height:1.45;cursor:pointer}.bestaetigen a{color:inherit}.bestaetigen input{width:22px;height:22px;margin:0;flex:none;accent-color:var(--violett)}.auswahl .knopf{margin-top:22px;min-height:56px;font-size:18px;border-radius:14px}
+.kanal{display:inline-flex;align-items:center;gap:12px;vertical-align:middle}.kanal svg,.wahl .kanal svg{width:24px;height:24px;flex:none}
+.auswahl--konten{gap:20px}.kontenblock{min-width:0;margin:0;padding:0 20px;border:1.5px solid var(--linie);border-radius:18px}
+.kontenblock__kopf{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:2px 16px;padding:16px 0 14px;border-bottom:1px solid var(--linie);font-size:18px}.kontenblock__kopf b{font-weight:680}
+.kontenblock label:not(:has(~label:not([hidden]))){border-bottom:0}.kontenblock label>span{min-width:0;overflow-wrap:anywhere}.kontenblock label small{display:block}.kontenblock .textknopf{width:100%;min-height:52px;border-top:1px solid var(--linie);text-align:left}
+.auswahl .suche{width:100%;height:52px;padding:0 16px;border:1.5px solid var(--linie);border-radius:12px;background:#fff;font-size:17px}
+.auswahl__fuss{position:sticky;bottom:0;z-index:5;padding:18px 0 14px;background:linear-gradient(#fff0,#fff 18px)}.auswahl .auswahl__fuss .knopf{width:100%;margin-top:0}
 .lage{display:flex;align-items:center;gap:8px}.lage::before{content:"";width:9px;height:9px;flex:none;border-radius:50%;background:currentColor}
 .lage.gut{color:var(--gruen)}.lage.wartet{color:var(--violett-tief)}.lage.schlecht{color:var(--rot);font-weight:600}
 .laedt{height:150px;border-radius:16px;background:var(--nebel);animation:atmen 1.2s ease-in-out infinite alternate}@keyframes atmen{to{opacity:.45}}

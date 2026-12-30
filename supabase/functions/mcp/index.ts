@@ -6,6 +6,7 @@ import { z } from "npm:zod@4.1.13";
 import { GRUNDREGELN, THEMEN } from "../_geteilt/anleitungen.ts";
 import { datum, euro, Hinweis, json, melden } from "../_geteilt/antwort.ts";
 import { aboFehlt, bericht, berichtText, heute, link, mitZugang, NETZE, plusTage, tageBis, vorschlagen, ZEITRAEUME, zeitraum } from "../_geteilt/arbeit.ts";
+import { type Ergebnis, FORMATE, SCHRIFTEN } from "../_geteilt/bild/formate.ts";
 import { hatAbo, type Konto, lesen, type Person, person, server as dienst } from "../_geteilt/db.ts";
 import { KNOEPFE, ortSuchen } from "../_geteilt/meta.ts";
 import { APP_URL, SUPABASE_AUSSEN } from "../_geteilt/umgebung.ts";
@@ -22,17 +23,20 @@ async function kiName(client: string): Promise<string> {
   return namen.get(client)!;
 }
 
-const antworten = (text: string) => ({ content: [{ type: "text" as const, text }] });
-type Antwort = ReturnType<typeof antworten> & { isError?: boolean };
+type Teil = { type: "text"; text: string } | { type: "image"; data: string; mimeType: string };
+type Antwort = { content: Teil[]; isError?: boolean };
+/** Mit `bild` (JPEG als Base64) sieht die KI selbst, was sie gestaltet hat */
+type Inhalt = string | { text: string; bild: string };
+const antworten = (i: Inhalt): Antwort => ({ content: typeof i === "string" ? [{ type: "text", text: i }] : [{ type: "text", text: i.text }, { type: "image", data: i.bild, mimeType: "image/jpeg" }] });
 
 function bauen(p: Person, ki: string): McpServer {
   const s = new McpServer({ name: "funnel", title: "funnel", version: "1.0.0", websiteUrl: APP_URL }, { instructions: GRUNDREGELN });
 
   /** Fehler als verständlichen Text zurückgeben, Unerwartetes nur ins Log */
-  const werkzeug = <T extends z.ZodRawShape>(name: string, title: string, description: string, inputSchema: T, art: "lesen" | "vorschlagen", tun: (e: z.infer<z.ZodObject<T>>) => Promise<string>) => {
-    const annotations = { title, readOnlyHint: art === "lesen", destructiveHint: false, idempotentHint: art === "lesen", openWorldHint: art !== "lesen" };
+  const werkzeug = <T extends z.ZodRawShape>(name: string, title: string, description: string, inputSchema: T, art: "lesen" | "vorschlagen" | "zeichnen", tun: (e: z.infer<z.ZodObject<T>>) => Promise<Inhalt>, _meta?: Record<string, unknown>) => {
+    const annotations = { title, readOnlyHint: art === "lesen", destructiveHint: false, idempotentHint: art === "lesen", openWorldHint: art === "vorschlagen" };
     // deno-lint-ignore no-explicit-any
-    s.registerTool(name, { title, description, inputSchema: z.strictObject(inputSchema) as any, annotations }, (async (e: any): Promise<Antwort> => {
+    s.registerTool(name, { title, description, inputSchema: z.strictObject(inputSchema) as any, annotations, _meta }, (async (e: any): Promise<Antwort> => {
       try {
         return antworten(await tun(e));
       } catch (f) {
@@ -90,7 +94,7 @@ function bauen(p: Person, ki: string): McpServer {
     return zeilen.join("\n");
   });
 
-  werkzeug("anleitung", "Anleitung", "Bewährtes Vorgehen von funnel. Vor dem Schreiben von Anzeigen, Seiten oder Auswertungen das passende Thema lesen: erste_anzeige (der ganze Weg), anzeigen_bauen (Texte, Bilder, Suchbegriffe), seite_zur_anzeige, wochencheck.",
+  werkzeug("anleitung", "Anleitung", "Bewährtes Vorgehen von funnel. Vor dem Schreiben von Anzeigen, Seiten oder Auswertungen das passende Thema lesen: erste_anzeige (der ganze Weg), anzeigen_bauen (Texte, Suchbegriffe), bilder_gestalten (Anzeigenbilder selbst entwerfen), seite_zur_anzeige, wochencheck.",
     { thema: z.enum(Object.keys(THEMEN) as [keyof typeof THEMEN]) }, "lesen", (e) => Promise.resolve(THEMEN[e.thema]));
 
   werkzeug("bericht", "Bericht lesen", "Zahlen eines Werbekontos: ausgegebenes Geld, wie oft gezeigt, Klicks, Anfragen und Käufe, dazu der Vergleich mit dem Zeitraum davor.", {
@@ -107,14 +111,14 @@ function bauen(p: Person, ki: string): McpServer {
     return [`Kampagnen in ${k.name} (${NETZE[k.anbieter].name}):`, ...liste.slice(0, 60).map((c) => `- ${c.name} [${c.id}]: ${STATUS[c.status]}${c.tagesbudget_cent ? `, ${euro(c.tagesbudget_cent, k.waehrung)} am Tag` : ""}${c.ende ? `, bis ${datum(c.ende)}` : ""}`)].join("\n");
   });
 
-  werkzeug("bilder", "Bilder ansehen", "Bilder, die für Anzeigen hochgeladen wurden, mit ID. Dazu der Link zum Hochladen. Bilder gehören immer zu einem Workspace.", { konto }, "lesen", async (e) => {
+  werkzeug("bilder", "Bilder ansehen", "Bilder, die schon in funnel liegen, mit ID. Neue Bilder bringst du selbst hinein: mit bild_gestalten (selbst entwerfen) oder bild_holen (fertiges Bild). Bilder gehören immer zu einem Workspace.", { konto }, "lesen", async (e) => {
     const nur = e.konto ? (await waehlen(e.konto)).betrieb_id : undefined;
     const [betriebe, b] = await Promise.all([
       lesen<{ id: string; name: string }[]>(p.db.from("betriebe").select("id, name").order("erstellt_am")),
       lesen<{ id: string; betrieb_id: string; name: string; breite: number; hoehe: number }[]>(p.db.from("bilder").select("id, betrieb_id, name, breite, hoehe").order("erstellt_am", { ascending: false }).limit(200)),
     ]);
     return betriebe.filter((x) => !nur || x.id === nur).map((w) => {
-      const meine = b.filter((x) => x.betrieb_id === w.id).slice(0, 50), kopf = betriebe.length > 1 ? `Workspace ${w.name}. ` : "", hoch = `Neue Bilder hochladen: ${link(w.id, "bilder")}`;
+      const meine = b.filter((x) => x.betrieb_id === w.id).slice(0, 50), kopf = betriebe.length > 1 ? `Workspace ${w.name}. ` : "", hoch = `Neue Bilder legst du selbst an, mit bild_gestalten oder bild_holen. Nur für Fotos, die allein auf dem Handy der Person liegen: ${link(w.id, "bilder")}`;
       return meine.length ? [`${kopf}Bilder:`, ...meine.map((x) => `- ${x.name} [${x.id}], ${x.breite} × ${x.hoehe}${x.hoehe > x.breite ? ", hochkant" : x.hoehe === x.breite ? ", quadratisch" : ", quer"}`), hoch].join("\n") : `${kopf}Noch keine Bilder da. ${hoch}`;
     }).join("\n");
   });
@@ -132,6 +136,34 @@ function bauen(p: Person, ki: string): McpServer {
       return `- ${w.has(x.betrieb_id) ? `${w.get(x.betrieb_id)}: ` : ""}${x.titel} (${ART[x.art]}): ${stand}`;
     }).join("\n");
   });
+
+  // ------------------------------------------------------------ Bilder von der KI
+
+  const bildname = z.string().trim().min(2).max(120).describe("Kurzer Name, unter dem die Person das Bild wiederfindet, z. B. Welpenkurs, Wiese");
+  const bildFertig = (b: Ergebnis, name: string) => ({
+    text: [
+      b.id ? `Das Bild „${name}“ liegt in funnel, ID ${b.id}, ${b.breite} × ${b.hoehe}. Die ID kommt bei meta_anzeige_vorschlagen in "bild". Veröffentlicht ist noch nichts.` : `Probe, noch nicht gespeichert (${b.breite} × ${b.hoehe}). Passt alles, noch einmal mit nur_ansehen=false schicken.`,
+      ...b.hinweise.map((h) => `Bitte prüfen: ${h}`),
+    ].join("\n"),
+    bild: b.klein,
+  });
+
+  werkzeug("bild_gestalten", "Anzeigenbild gestalten", `Du entwirfst das Anzeigenbild selbst als SVG, funnel macht daraus ein fertiges JPEG und legt es im Workspace ab. Die Person muss nichts hochladen. Vorher anleitung (bilder_gestalten) lesen. Du bekommst das Ergebnis als Bild zurück: ansehen, verbessern, erst dann vorschlagen. Schriften: ${SCHRIFTEN.join(", ")}. Fotos aus funnel mit <image href="foto:BILD-ID">. Kein <style>, kein HTML, keine Emojis.`, {
+    konto, name: bildname,
+    format: z.enum(Object.keys(FORMATE) as [keyof typeof FORMATE]).default("hochkant").describe("hochkant 1080 × 1350 (Standard), quadrat 1080 × 1080, story 1080 × 1920"),
+    svg: z.string().min(20).max(60_000).describe('Vollständiges <svg viewBox="0 0 1080 1350">…</svg> in der Größe des Formats. <text data-breite="900"> bricht langen Text von selbst um.'),
+    nur_ansehen: z.boolean().default(false).describe("true zeigt nur eine Probe und speichert nichts. Gut für den ersten Versuch."),
+  }, "zeichnen", async (e) => bildFertig(await (await import("../_geteilt/bild/ablegen.ts")).gestalten(p, ki, await waehlen(e.konto, "meta"), e), e.name));
+
+  werkzeug("bild_holen", "Fertiges Bild übernehmen", "Übernimmt ein fertiges Bild (JPG, PNG, WebP) in den Workspace, ohne dass die Person etwas hochladen muss: ein Bild, das du selbst erzeugt hast, ein Ergebnis aus einem verbundenen Bilddienst oder ein Foto von der Webseite des Betriebs. Entweder adresse oder datei angeben. Nur Bilder nehmen, die der Betrieb verwenden darf, keine Treffer aus der Bildersuche.", {
+    konto, name: bildname,
+    adresse: z.string().max(4000).optional().describe("Direkte https-Adresse der Bilddatei, ohne Anmeldung abrufbar"),
+    datei: z.object({ download_url: z.string().max(4000), file_id: z.string().max(500), mime_type: z.string().max(100).optional(), file_name: z.string().max(500).optional() }).optional().describe("Nur in ChatGPT: das erzeugte oder angehängte Bild aus dem Gespräch. Andere Programme nutzen adresse."),
+  }, "zeichnen", async (e) => {
+    const quelle = e.datei?.download_url ?? e.adresse;
+    if (!quelle) throw new Hinweis("Es kam kein Bild an. In ChatGPT das Bild aus dem Gespräch als datei übergeben und es noch einmal versuchen, sonst eine https-Adresse als adresse. Geht beides nicht, gestalte das Bild mit bild_gestalten.");
+    return bildFertig(await (await import("../_geteilt/bild/ablegen.ts")).uebernehmen(p, ki, await waehlen(e.konto, "meta"), e.name, quelle), e.name);
+  }, { "openai/fileParams": ["datei"] });
 
   // ------------------------------------------------------------ Vorschlagen (Abo)
 
@@ -154,7 +186,7 @@ function bauen(p: Person, ki: string): McpServer {
     `Ansehen und freigeben (nur die Person selbst, gilt 3 Tage): ${APP_URL}/freigabe/${id}`,
   ].filter(Boolean).join("\n");
 
-  werkzeug("meta_anzeige_vorschlagen", "Facebook- und Instagram-Anzeige vorschlagen", "Bereitet eine Kampagne mit 1 bis 3 Bildanzeigen vor. Gehört zum Abo. Startet nichts: Die Person sieht alles in funnel und gibt es dort frei. Vorher anleitung (anzeigen_bauen) lesen und Text, Bilder, Ziel, Budget und Ende mit der Person klären.", {
+  werkzeug("meta_anzeige_vorschlagen", "Facebook- und Instagram-Anzeige vorschlagen", "Bereitet eine Kampagne mit 1 bis 3 Bildanzeigen vor. Gehört zum Abo. Startet nichts: Die Person sieht alles in funnel und gibt es dort frei. Bilder legst du vorher selbst an (bild_gestalten oder bild_holen), die Person muss nichts hochladen. Vorher anleitung (anzeigen_bauen) lesen und Text, Ziel, Budget und Ende mit der Person klären.", {
     konto, titel, ziel_url, tagesbudget_euro, ende, sonderthema,
     ort: z.string().min(2).max(80).describe("Stadt, in deren Umgebung die Anzeige gezeigt wird"),
     umkreis_km: z.number().int().refine((n) => n === 0 || (n >= 17 && n <= 80), "0 oder 17 bis 80").describe("0 = nur die Stadt selbst, sonst 17 bis 80 km"),
@@ -162,7 +194,7 @@ function bauen(p: Person, ki: string): McpServer {
     knopf: z.enum(Object.keys(KNOEPFE) as [keyof typeof KNOEPFE]).default("mehr_dazu"),
     auftraggeber: z.string().min(2).max(200).describe("Name des Betriebs aus dem Impressum. Meta zeigt ihn als Auftraggeber an (Pflicht in der EU)."),
     seite: z.string().optional().describe("Name der Facebook-Seite, falls es mehrere gibt"),
-    anzeigen: z.array(z.strictObject({ bild: z.string().uuid().describe("ID aus bilder"), text: z.string().min(10).max(1500), ueberschrift: z.string().min(3).max(60) })).min(1).max(3),
+    anzeigen: z.array(z.strictObject({ bild: z.string().uuid().describe("ID aus bild_gestalten, bild_holen oder bilder"), text: z.string().min(10).max(1500), ueberschrift: z.string().min(3).max(60) })).min(1).max(3),
   }, "vorschlagen", async (e) => {
     const k = await waehlen(e.konto, "meta");
     if (!(await hatAbo(k.betrieb_id))) throw new Hinweis(aboFehlt(k.betrieb_id));

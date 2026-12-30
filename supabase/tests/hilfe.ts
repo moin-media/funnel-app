@@ -64,8 +64,4 @@ export async function kiAnmelden(n: Nutzer, name = "Claude"): Promise<{ token: s
   return { token: tok.access_token, client: reg.client_id };
 }
 
-export function gleich(a: unknown, b: unknown, was: string) {
-  const x = JSON.stringify(a), y = JSON.stringify(b);
-  if (x !== y) throw new Error(`${was}: erwartet ${y}, bekommen ${x}`);
-}
-export function wahr(x: unknown, was: string) { if (!x) throw new Error(was); }
+export { gleich, wahr } from "./pruefen.ts";

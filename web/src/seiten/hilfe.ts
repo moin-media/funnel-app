@@ -1,6 +1,6 @@
 // Anleitungen: Schritt für Schritt eine KI verbinden, Werbekonto anlegen
 import { kopfzeile, kopierfeld } from "../bausteine.ts";
-import { MCP } from "../stand.ts";
+import { MCP, S } from "../stand.ts";
 import type { Fertig, Seite } from "../typen.ts";
 import { seite404 } from "./ohne-anmeldung.ts";
 import { h } from "../werkzeug.ts";
@@ -48,6 +48,6 @@ export function seiteHilfe(name = ""): Seite {
   if (!thema) return seite404();
   return {
     titel: thema[0], breit: true,
-    html: h`${kopfzeile(thema[0], ["/", "Start"])}${thema[1]()}${name !== "werbekonto" && h`<p class="klein">Die Bilder sind vereinfacht nachgezeichnet. Je nach Version heißen Knöpfe etwas anders. Klappt etwas nicht? Schreib uns an <a href="mailto:hi@funnel.de">hi@funnel.de</a>.</p>`}`,
+    html: h`${kopfzeile(thema[0], name === "werbekonto" ? ["/verbinden", "Zurück"] : S.kis.length ? ["/", "Start"] : ["/ki", "Zurück"])}${thema[1]()}${name !== "werbekonto" && h`<p class="klein">Die Bilder sind vereinfacht nachgezeichnet. Je nach Version heißen Knöpfe etwas anders. Klappt etwas nicht? Schreib uns an <a href="mailto:hi@funnel.de">hi@funnel.de</a>.</p>`}`,
   };
 }

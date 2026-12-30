@@ -292,6 +292,10 @@ Deno.test("Im Zweifel nachfragen: Kampagnen mit Problemen und ohne Tagesbudget z
   wahr(!(await vorschlag()).text.includes("Budget-Warnung"), "langes Gesamtbudget wird auf Tage umgelegt");
   await stellen({ zusatz: [{ id: "900", name: "Rätsel", status: "ACTIVE", adsets: [gruppe({})] }] });
   const r = await vorschlag(); wahr(!r.fehler && r.text.includes("„Rätsel“ läuft ohne Tagesbudget"), r.text);
+  // Lange Liste: Laufendes steht vorn und fällt nie heraus, der Rest wird genannt
+  await stellen({ zusatz: [...Array.from({ length: 70 }, (_, i) => ({ id: String(1000 + i), name: `Alt ${i}`, status: "PAUSED", adsets: [] })), { id: "900", name: "Ganz hinten", status: "ACTIVE", adsets: [gruppe({ daily_budget: "700" })] }] });
+  const lang = (await m.ruf("kampagnen")).text;
+  wahr(lang.includes("Ganz hinten [900]: läuft") && lang.indexOf("Ganz hinten") < lang.indexOf("Alt 0 ") && /Dazu \d+ weitere/.test(lang), lang);
   await stellen({ zusatz: [] }); await warnen(null);
   // Budget nach dem Vorschlag beim Anbieter geändert: Freigegeben wird nur, was der Mensch gesehen hat
   const id = (await m.ruf("aenderung_vorschlagen", { kampagne: "701", aenderung: "starten" })).text.match(/freigabe\/([0-9a-f-]{36})/)![1];

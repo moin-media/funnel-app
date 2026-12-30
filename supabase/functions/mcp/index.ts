@@ -110,7 +110,10 @@ function bauen(p: Person, ki: string): McpServer {
     const k = await waehlen(e.konto);
     const liste = await mitZugang(k, (zg) => NETZE[k.anbieter].kampagnen(k, zg));
     if (!liste.length) return `In ${k.name} gibt es noch keine Kampagne.`;
-    return [`Kampagnen in ${k.name} (${NETZE[k.anbieter].name}):`, ...liste.slice(0, 60).map((c) => `- ${c.name} [${c.id}]: ${STATUS[c.status]}${c.tagesbudget_cent ? `, ${euro(c.tagesbudget_cent, k.waehrung)} am Tag` : ""}${c.ende ? `, bis ${datum(c.ende)}` : ""}`)].join("\n");
+    // Erst alles, was nicht pausiert oder beendet ist: Bei langen Listen darf Laufendes nie hinten herausfallen.
+    const ruht = (c: { status: string }) => Number(c.status === "pausiert" || c.status === "beendet");
+    const gezeigt = [...liste].sort((a, b) => ruht(a) - ruht(b)).slice(0, 60), rest = liste.length - gezeigt.length;
+    return [`Kampagnen in ${k.name} (${NETZE[k.anbieter].name}):`, ...gezeigt.map((c) => `- ${c.name} [${c.id}]: ${STATUS[c.status]}${c.tagesbudget_cent ? `, ${euro(c.tagesbudget_cent, k.waehrung)} am Tag` : ""}${c.ende ? `, bis ${datum(c.ende)}` : ""}`), ...(rest ? [`Dazu ${rest} weitere, ältere Kampagnen, die hier nicht stehen.`] : [])].join("\n");
   });
 
   werkzeug("bilder", "Bilder ansehen", "Bilder, die schon in funnel liegen, mit ID. Neue Bilder bringst du selbst hinein: mit bild_gestalten (selbst entwerfen) oder bild_holen (fertiges Bild). Bilder gehören immer zu einem Workspace.", { konto }, "lesen", async (e) => {

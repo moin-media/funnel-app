@@ -67,7 +67,9 @@ main{max-width:568px;margin:0 auto;padding:clamp(28px,9vh,96px) 24px 88px}main.b
 .kanal{display:inline-flex;align-items:center;gap:12px;vertical-align:middle}.kanal svg,.wahl .kanal svg{width:24px;height:24px;flex:none}
 .auswahl--konten{gap:20px}.kontenblock{min-width:0;margin:0;padding:0 20px;border:1.5px solid var(--linie);border-radius:18px}
 .kontenblock__kopf{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:2px 16px;padding:16px 0 14px;border-bottom:1px solid var(--linie);font-size:18px}.kontenblock__kopf b{font-weight:680}
-.kontenblock label:not(:has(~label:not([hidden]))){border-bottom:0}.kontenblock label>span{min-width:0;overflow-wrap:anywhere}.kontenblock label small{display:block}.kontenblock .textknopf{width:100%;min-height:52px;border-top:1px solid var(--linie);text-align:left}
+.kontenblock label:not(:has(~label:not([hidden]))){border-bottom:0}.kontenblock label>span{min-width:0;overflow-wrap:anywhere}.kontenblock label small{display:block}
+.reiter{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:12px}.reiter button{display:grid;align-content:center;gap:4px;min-width:0;min-height:76px;padding:12px 18px;border:1.5px solid var(--linie);border-radius:18px;background:#fff;text-align:left;font-weight:660;transition:border-color .15s ease,background-color .15s ease}.reiter .kanal{gap:10px;line-height:1.25}.reiter small{font-weight:400}
+.reiter [aria-pressed=true]{border-color:var(--violett);background:#fbfaff;box-shadow:inset 0 0 0 1px var(--violett)}@media(max-width:520px){.reiter{gap:8px}.reiter button{padding:12px;font-size:15.5px}}
 .auswahl .suche{width:100%;height:52px;padding:0 16px;border:1.5px solid var(--linie);border-radius:12px;background:#fff;font-size:17px}
 .auswahl__fuss{position:sticky;bottom:0;z-index:5;padding:18px 0 14px;background:linear-gradient(#fff0,#fff 18px)}.auswahl .auswahl__fuss .knopf{width:100%;margin-top:0}
 .lage{display:flex;align-items:center;gap:8px}.lage::before{content:"";width:9px;height:9px;flex:none;border-radius:50%;background:currentColor}

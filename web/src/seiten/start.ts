@@ -78,9 +78,9 @@ function naechsterSchritt(): string | undefined {
 // ---------------------------------------------------------------- Alles verbunden
 
 const kontoZeile = (v: Verbindung) => {
-  const l = lage(v), alle = S.konten.filter((x) => x.verbindung_id === v.id), an = alle.filter((k) => k.aktiv);
-  return zeileAuf(kanal(v.anbieter), h`<small class="lage ${l.art}">${l.text}</small>`, h`${l.knopf && h`${seitenHinweis(v, l) && h`<p>${seitenHinweis(v, l)}</p>`}${knopfZu(v, l)}`}
-${alle.length > 0 && h`<p>${an.length ? h`Diese Werbekonten sieht deine KI: ${an.map((k) => k.name || k.externe_id).join(", ")}.` : "Hier ist noch kein Werbekonto ausgewählt."} <a href="/werbekonten">Auswahl ändern</a></p>`}${v.anbieter === "meta" && v.schreiben && S.abo.laeuft && !l.knopf && h`<p>Fehlt eine Facebook-Seite für deine Anzeigen? Klick bei Facebook auf „Einstellungen bearbeiten“. <button class="textknopf" data-verbinden="meta">Seiten ändern</button></p>`}<button class="textknopf" data-trennen="${v.id}">Verbindung trennen</button>`, l.art === "schlecht");
+  const l = lage(v), alle = S.konten.filter((x) => x.verbindung_id === v.id), an = alle.filter((k) => k.aktiv), leer = alle.length > 0 && !an.length;
+  return zeileAuf(kanal(v.anbieter), leer && l.art === "gut" ? h`<small class="lage wartet">Kein Konto ausgewählt</small>` : h`<small class="lage ${l.art}">${l.text}</small>`, h`${l.knopf && h`${seitenHinweis(v, l) && h`<p>${seitenHinweis(v, l)}</p>`}${knopfZu(v, l)}`}
+${alle.length > 0 && h`<p>${an.length ? h`Diese Werbekonten sieht deine KI: ${an.map((k) => k.name || k.externe_id).join(", ")}.` : "Deine KI sieht hier noch nichts."}</p><p><a class="knopf ${leer ? "" : "knopf--rand"}" href="/werbekonten">${leer ? "Werbekonten auswählen" : "Auswahl ändern"}</a></p>`}${v.anbieter === "meta" && v.schreiben && S.abo.laeuft && !l.knopf && h`<p>Fehlt eine Facebook-Seite für deine Anzeigen? Klick bei Facebook auf „Einstellungen bearbeiten“. <button class="textknopf" data-verbinden="meta">Seiten ändern</button></p>`}<button class="textknopf" data-trennen="${v.id}">Verbindung trennen</button>`, l.art === "schlecht" || leer);
 };
 const kiZeile = (k: { id: string; name: string }) => zeileAuf(kiName(k.name), h`<small class="lage gut">Verbunden</small>`, h`<p>${kiName(k.name)} liest die ausgewählten Werbekonten aus all deinen Workspaces.</p>${kiName(k.name) === "Claude" && h`<p><a href="/hilfe/nachfragen">Wie oft soll Claude nachfragen?</a></p>`}<button class="textknopf" data-ki="${k.id}">Verbindung trennen</button>`);
 

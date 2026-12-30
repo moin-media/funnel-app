@@ -75,6 +75,9 @@ const nummer = (s: string) => {
   return s;
 };
 
+/** Arten von Conversions, die ein Kauf sind. Alles andere zählt als Anfrage. */
+const KAUF = new Set(["PURCHASE", "STORE_SALE"]);
+
 export const google: Netz = {
   name: "Google Ads",
 
@@ -139,12 +142,20 @@ export const google: Netz = {
       anzeige: ["ad_group_ad", "ad_group_ad.ad.id, ad_group.name, campaign.name"],
     };
     const [von, felder] = quelle[ebene];
-    const zeilen = await suchen(k, z, `SELECT ${felder}, metrics.cost_micros, metrics.impressions, metrics.clicks, metrics.conversions FROM ${von} WHERE segments.date BETWEEN '${zeit.von}' AND '${zeit.bis}'`);
+    const wann = `segments.date BETWEEN '${zeit.von}' AND '${zeit.bis}'`;
+    // Kosten lassen sich nicht nach Art der Conversion aufteilen, deshalb zwei Abfragen
+    const [zeilen, arten] = await Promise.all([
+      suchen(k, z, `SELECT ${felder}, metrics.cost_micros, metrics.impressions, metrics.clicks FROM ${von} WHERE ${wann}`),
+      suchen(k, z, `SELECT ${felder}, segments.conversion_action_category, metrics.conversions FROM ${von} WHERE ${wann} AND metrics.conversions > 0`),
+    ]);
+    // deno-lint-ignore no-explicit-any
+    const nr = (r: any) => String(r.adGroupAd?.ad?.id ?? r.campaign?.id ?? r.customer?.id ?? k.externe_id);
+    const gezaehlt = (id: string, kauf: boolean) => Math.round(arten.reduce((s, r) => nr(r) === id && KAUF.has(r.segments?.conversionActionCategory) === kauf ? s + Number(r.metrics?.conversions ?? 0) : s, 0) * 100) / 100;
     return zeilen.map((r): Zeile => ({
-      id: String(r.adGroupAd?.ad?.id ?? r.campaign?.id ?? r.customer?.id ?? k.externe_id),
+      id: nr(r),
       name: ebene === "konto" ? k.name : ebene === "kampagne" ? r.campaign.name : `${r.campaign?.name ?? ""}, Anzeige ${r.adGroupAd?.ad?.id}`,
       ausgaben_cent: Math.round(Number(r.metrics?.costMicros ?? 0) / MIKRO), gezeigt: Number(r.metrics?.impressions ?? 0),
-      klicks: Number(r.metrics?.clicks ?? 0), anfragen: Number(r.metrics?.conversions ?? 0), kaeufe: 0,
+      klicks: Number(r.metrics?.clicks ?? 0), anfragen: gezaehlt(nr(r), false), kaeufe: gezaehlt(nr(r), true),
     })).filter((r) => r.gezeigt || r.ausgaben_cent).sort((a, b) => b.ausgaben_cent - a.ausgaben_cent);
   },
 

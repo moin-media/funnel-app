@@ -93,7 +93,8 @@ Deno.serve({ port: 9099, hostname: "0.0.0.0", onListen: () => console.log("Übun
     if (p.endsWith("googleAds:search")) {
       const q: string = f.query, c = p.split("/")[1];
       if (q.includes("FROM customer_client")) return j({ results: [{ customerClient: { id: "444", descriptiveName: "Unterkonto", manager: false, currencyCode: "EUR" } }] });
-      if (q.includes("metrics.")) return j({ results: [{ campaign: { id: "501", name: "Notdienst" }, customer: { id: c }, metrics: { costMicros: "35000000", impressions: "900", clicks: "30", conversions: 4 } }] });
+      if (q.includes("conversion_action_category")) return j({ results: [["SUBMIT_LEAD_FORM", 3], ["PHONE_CALL_LEAD", 1], ["PURCHASE", 2]].map(([a, n]) => ({ campaign: { id: "501", name: "Notdienst" }, customer: { id: c }, segments: { conversionActionCategory: a }, metrics: { conversions: n } })) });
+      if (q.includes("metrics.")) return j({ results: [{ campaign: { id: "501", name: "Notdienst" }, customer: { id: c }, metrics: { costMicros: "35000000", impressions: "900", clicks: "30" } }] });
       if (q.includes("campaign_budget.resource_name")) return j({ results: [{ campaign: { id: "501" }, campaignBudget: { resourceName: `customers/${c}/campaignBudgets/5`, explicitlyShared: false } }] });
       if (q.includes("FROM campaign")) return j({ results: z.google.map((k) => ({ campaign: { id: k.id, name: k.name, status: k.status, primaryStatus: "ELIGIBLE" }, campaignBudget: { amountMicros: String(k.mikro) } })) });
       return j({ results: [{ customer: { id: c, descriptiveName: c === "333" ? "Agentur" : "Malerbetrieb", manager: c === "333", status: "ENABLED", currencyCode: "EUR" } }] });

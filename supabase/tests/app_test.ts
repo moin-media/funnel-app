@@ -327,7 +327,7 @@ Deno.test("Google: verbinden, Unterkonto, lesen, Suchanzeige", async () => {
   const g = data![0].id; await anna.db.from("werbekonten").update({ aktiv: true }).eq("id", g);
   wahr((await m.ruf("bericht")).text.startsWith("Welches Konto?"), "bei zwei Konten nachfragen");
   const b = await m.ruf("bericht", { konto: g });
-  wahr(b.text.includes("35 € ausgegeben") && b.text.includes("4 Anfragen"), b.text);
+  wahr(b.text.includes("35 € ausgegeben") && b.text.includes("4 Anfragen") && b.text.includes("2 Käufe (17,50 € je Kauf)"), b.text);
   wahr((await stand()).googleRefresh > 0, "abgelaufener Zugang wurde erneuert");
   const anzeige = { titel: "Notdienst Januar", ziel_url: "https://www.beispiel.de", tagesbudget_euro: 12, ende: inTagen(10), sonderthema: false, ort: "Köln", umkreis_km: 25, ueberschriften: ["Maler in Köln", "Festpreis vorab", "Termin anfragen"], beschreibungen: ["Innen und außen.", "Angebot anfragen."], suchbegriffe: ["Maler Köln"] };
   const schlecht = await m.ruf("google_anzeige_vorschlagen", { ...anzeige, beschreibungen: ["Wunderheilung garantiert.", "Angebot anfragen."] });
